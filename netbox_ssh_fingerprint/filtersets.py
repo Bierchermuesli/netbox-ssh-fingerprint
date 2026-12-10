@@ -12,7 +12,7 @@ from tenancy.models import Tenant
 from virtualization.models import VirtualMachine
 
 from .choices import HostKeyEndpointChoices, HostKeySourceChoices, HostKeyStatusChoices, KeyTypeChoices
-from .models import HostKey
+from .models import WEAK_Q, HostKey
 
 
 class HostKeyFilterSet(PrimaryModelFilterSet):
@@ -92,8 +92,7 @@ class HostKeyFilterSet(PrimaryModelFilterSet):
         return queryset.filter(Q(device__tags__slug=value) | Q(virtual_machine__tags__slug=value)).distinct()
 
     def filter_weak(self, queryset, name, value):
-        weak = Q(key_type='ssh-dss') | Q(key_type='ssh-rsa', bits__lt=2048)
-        return queryset.filter(weak) if value else queryset.exclude(weak)
+        return queryset.filter(WEAK_Q) if value else queryset.exclude(WEAK_Q)
 
     def _apply(self, queryset, condition, value):
         return queryset.filter(condition) if value else queryset.exclude(condition)

@@ -26,6 +26,9 @@ class SSHFingerprintConfig(PluginConfig):
         'stale_days': 30,
         # Seconds per connection attempt when fetching keys
         'fetch_timeout': 5,
+        # Weak active keys (DSA, RSA < 2048) in known_hosts and SSHFP: fallback = only where the endpoint
+        # has no strong key, all, none. Overridden per request with ?weak_keys=
+        'export_weak_keys': 'fallback',
         # SSHFP fingerprint types to export: 1 = SHA-1, 2 = SHA-256
         'sshfp_fingerprint_types': [2],
         # Host statuses for which the first key of each type is accepted without approval

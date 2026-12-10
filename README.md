@@ -145,6 +145,7 @@ SSH ports of the hosts.
 | `ssh_service_name` | `ssh` | A NetBox service with this name sets a non-standard SSH port. |
 | `stale_days` | `30` | Active keys not seen by a scan for longer count as stale. |
 | `fetch_timeout` | `5` | Seconds per connection, from connect to host key. Fetching one endpoint takes at most three times this. |
+| `export_weak_keys` | `fallback` | Weak keys in the exports: `fallback` (only where nothing stronger exists), `all`, `none`. |
 | `sshfp_fingerprint_types` | `[2]` | SSHFP fingerprint types: `1` SHA-1, `2` SHA-256. |
 | `auto_accept_statuses` | `['planned', 'staged']` | Host statuses whose first key of each type is accepted without approval. |
 
@@ -182,6 +183,12 @@ revoked, and deleting a host deletes its keys.
 Both take the host key filters (`site`, `tenant`, `role`, `host_tag`, `device_id`, …). `known-hosts`
 also takes `include=both|names|ips`, `hashed=1`, `revoked=0` to leave out the `@revoked` lines and
 `vips=0` to leave out the FHRP virtual IPs (both needed for Paramiko-based clients).
+
+Weak keys (DSA, RSA below 2048 bit) are left out of both where the endpoint has a strong active key,
+so clients use that one; where a weak key is the only one it stays, so the host remains verifiable
+instead of being accepted on first use. `weak_keys=all` or `weak_keys=none` changes this per request,
+`export_weak_keys` by default. Weak keys are not revoked: `@revoked` means compromised and makes ssh
+refuse the key outright.
 
 ```bash
 curl -s -H "Authorization: Token $TOKEN" \
