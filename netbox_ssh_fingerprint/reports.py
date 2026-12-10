@@ -224,12 +224,26 @@ def charts(user):
             kex['weak only (SHA-1, 1024 bit)'] += 1
         software[_software(banner)] += 1
 
+    # Endpoints with an active key but no scan result (imported or added by hand, never fetched, or
+    # unreachable): shown so the charts do not look like the whole fleet was assessed
+    unknown = ('no scan result', _endpoints_without_scan(keys), 'lightgray')
     return [
         ('Active host keys', donut([(label, types[label], color) for label, color in type_colors.items()])),
         ('Best key exchange offered', donut([
             ('post-quantum', kex['post-quantum'], 'green'),
             ('classic', kex['classic'], 'orange'),
             ('weak only (SHA-1, 1024 bit)', kex['weak only (SHA-1, 1024 bit)'], 'red'),
+            unknown,
         ])),
-        ('SSH software', donut(top_n(software))),
+        ('SSH software', donut(top_n(software) + [unknown])),
     ]
+
+
+def _endpoints_without_scan(active_keys):
+    scanned = EndpointScan.objects.filter(
+        Q(device=OuterRef('device'), device__isnull=False)
+        | Q(virtual_machine=OuterRef('virtual_machine'), virtual_machine__isnull=False),
+        endpoint=OuterRef('endpoint'), reachable=True,
+    )
+    return (active_keys.exclude(Exists(scanned)).order_by()
+            .values_list('device', 'virtual_machine', 'endpoint').distinct().count())
