@@ -154,6 +154,10 @@ such as a site), plus two actions:
 - `approve`: activate a key. Without it, new keys can only be saved as `pending`.
 - `fetch`: start the fetch & verify job.
 
+Constraints apply to these actions too, checked against each key: with `{"device__site": 3}` a user
+approves, revokes, imports and fetches only keys of that site's devices. A fetch or a scan import that
+would record keys outside the user's permission records nothing.
+
 Give scanners and automation their own user and token, and people their own permissions.
 
 What the status of the device or VM changes:

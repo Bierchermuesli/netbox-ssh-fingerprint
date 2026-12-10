@@ -218,7 +218,12 @@ class ImportKnownHostsView(LoginRequiredMixin, View):
                 return redirect(request.path)
             plan = importer.plan_import(text, request.user, mode)
             if mode == 'scan':
-                counts = importer.observed_counts(importer.apply_observed(plan))
+                try:
+                    observed = importer.apply_observed(plan, user=request.user)
+                except PermissionDenied as e:
+                    messages.error(request, str(e))
+                    return redirect(request.path)
+                counts = importer.observed_counts(observed)
                 messages.success(request, (
                     f'{counts["refreshed"]} key(s) confirmed, {counts["new_active"]} accepted (host being set up), '
                     f'{counts["new_pending"]} new pending, {counts["mismatched"]} mismatch(es)'))
@@ -226,7 +231,7 @@ class ImportKnownHostsView(LoginRequiredMixin, View):
                     messages.error(request, f'{counts["revoked_seen"]} host(s) presented a revoked key')
                 url = reverse('plugins:netbox_ssh_fingerprint:hostkey_list')
                 return redirect(f'{url}?status=pending')
-            created, errors = importer.apply_import(plan, status)
+            created, errors = importer.apply_import(plan, status, user=request.user)
             messages.success(request, f'Imported {len(created)} host key(s)')
             for lineno, error in errors[:10]:
                 messages.error(request, f'Line {lineno}: {error}')

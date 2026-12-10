@@ -9,6 +9,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.utils import timezone
 
 from dcim.models import Device
@@ -17,7 +18,7 @@ from virtualization.models import VirtualMachine
 
 from .choices import HostKeyEndpointChoices, HostKeySourceChoices, HostKeyStatusChoices
 from .keys import InvalidKeyError, canonical_ip, parse_public_key
-from .models import HostKey
+from .models import APPROVE_PERMISSION, HostKey
 from .scan import record_keys
 
 
@@ -183,11 +184,19 @@ def plan_import(text, user, mode='import'):
     return plan
 
 
-def apply_import(plan, status):
+ADD_PERMISSION = 'netbox_ssh_fingerprint.add_hostkey'
+
+
+class _Denied(Exception):
+    pass
+
+
+def apply_import(plan, status, user=None):
     """
     Create the planned keys. New keys get the requested status (active needs the approve permission),
     keys that would replace an active one stay pending, revoked lines are stored as revoked.
-    Returns (created, errors).
+    With a user, each key must be within the user's add (and for active keys approve) permission;
+    a key outside them is not created and reported as an error. Returns (created, errors).
     """
     created, errors = [], []
     for item in plan.items:
@@ -214,9 +223,24 @@ def apply_import(plan, status):
             except ValidationError as e2:
                 errors.append((item.entry.lineno, '; '.join(e2.messages)))
                 continue
-        key.save()
+        try:
+            with transaction.atomic():
+                key.save()
+                if user is not None and not _permitted(user, key):
+                    raise _Denied
+        except _Denied:
+            errors.append((item.entry.lineno, f'no permission to add this key to {item.host}'))
+            continue
         created.append(key)
     return created, errors
+
+
+def _permitted(user, key):
+    if not user.has_perm(ADD_PERMISSION, key):
+        return False
+    if key.status == HostKeyStatusChoices.ACTIVE and not key.auto_accept_allowed():
+        return user.has_perm(APPROVE_PERMISSION, key)
+    return True
 
 
 @dataclass
@@ -225,17 +249,19 @@ class ObservedResult:
     result: object  # scan.EndpointResult
 
 
-def apply_observed(plan, now=None):
+@transaction.atomic
+def apply_observed(plan, now=None, user=None):
     """
     Record keys a scan outside NetBox saw, per host and endpoint, like a fetch from NetBox: known keys
     get last_seen, new keys wait for approval (or are accepted while the host is being set up), keys
-    that differ from the active one are mismatches.
+    that differ from the active one are mismatches. With a user, all keys must be within the user's
+    add permission, otherwise PermissionDenied and nothing is recorded.
     """
     now = now or timezone.now()
     groups = defaultdict(list)
     for item in plan.items:
         groups[(item.host, item.endpoint)].append(item.entry.key)
-    return [ObservedResult(host=host, result=record_keys(host, endpoint, keys, now))
+    return [ObservedResult(host=host, result=record_keys(host, endpoint, keys, now, user=user, perm=ADD_PERMISSION))
             for (host, endpoint), keys in groups.items()]
 
 

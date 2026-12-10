@@ -219,7 +219,9 @@ class HostKey(PrimaryModel):
         # Activating a key needs the approve permission, unless the host is still being set up
         newly_active = self._state.adding or self._original_status != HostKeyStatusChoices.ACTIVE
         request = current_request.get()
-        if newly_active and request is not None and not request.user.has_perm(APPROVE_PERMISSION):
+        # A stored key is checked against the constraints of the approve permission (site, tenant, ...)
+        obj = None if self._state.adding else self
+        if newly_active and request is not None and not request.user.has_perm(APPROVE_PERMISSION, obj):
             if not self.auto_accept_allowed():
                 raise ValidationError({
                     'status': _('Activating a host key requires the approve permission. Save it as pending.'),

@@ -3,7 +3,7 @@
 # Scans the SSH containers of the dev setup. Runs in a transaction that is rolled back at the end.
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.test import Client
 
@@ -13,7 +13,7 @@ from users.models import ObjectPermission, Token
 from core.models import ObjectType
 from virtualization.models import VirtualMachine
 
-from netbox_ssh_fingerprint import actions
+from netbox_ssh_fingerprint import actions, importer
 from netbox_ssh_fingerprint.models import EndpointScan, HostKey
 from netbox_ssh_fingerprint.scan import scan_host
 
@@ -338,6 +338,44 @@ try:
         r = capi.post('/api/plugins/ssh-fingerprint/fetch/', {'object_type': 'dcim.device', 'object_id': old.pk},
                       content_type='application/json')
         check(r.status_code == 403, f'clerk cannot fetch ({r.status_code})')
+
+        # Object permissions with constraints: a user who may only handle the keys of one site
+        mine = HostKey.objects.filter(status='pending', device__isnull=False).exclude(device__site=lab.site).first()
+        site_op = User.objects.create_user('site-op', password='x')
+        keys_perm = ObjectPermission.objects.create(
+            name='keys of one site', actions=['view', 'add', 'change', 'approve', 'fetch'],
+            constraints={'device__site': mine.device.site_id})
+        keys_perm.object_types.set([ObjectType.objects.get_for_model(HostKey)])
+        keys_perm.users.add(site_op)
+        hosts_perm = ObjectPermission.objects.create(name='all hosts', actions=['view'])
+        hosts_perm.object_types.set([ObjectType.objects.get_for_model(Device),
+                                     ObjectType.objects.get_for_model(VirtualMachine)])
+        hosts_perm.users.add(site_op)
+        site_op = User.objects.get(pk=site_op.pk)
+        other_site = HostKey.objects.filter(device__isnull=False).exclude(device__site=mine.device.site)
+        foreign = other_site.filter(status='pending').first()
+        foreign_active = other_site.filter(status='active').first()
+
+        def denied(func):
+            try:
+                func()
+            except PermissionDenied:
+                return True
+            except ValidationError:
+                pass
+            return False
+
+        check(denied(lambda: actions.approve(foreign, site_op)), 'site user cannot approve keys of another site')
+        check(denied(lambda: actions.revoke(foreign_active, site_op)), 'site user cannot revoke keys of another site')
+        check(not denied(lambda: actions.approve(mine, site_op)), 'site user can approve keys of their site')
+        before = lab.ssh_host_keys.count()
+        check(denied(lambda: actions.fetch_now(lab, site_op)) and lab.ssh_host_keys.count() == before,
+              'site user cannot fetch a host of another site, nothing recorded')
+        plan = importer.plan_import(f'{foreign.device.name} {fresh()}', site_op)
+        created, errors = importer.apply_import(plan, 'pending', user=site_op)
+        check(not created and len(errors) == 1, f'site user cannot import keys for another site ({errors})')
+        check(denied(lambda: importer.apply_observed(plan, user=site_op)),
+              'site user cannot record scan results for another site')
 
         raise Rollback
 except Rollback:
