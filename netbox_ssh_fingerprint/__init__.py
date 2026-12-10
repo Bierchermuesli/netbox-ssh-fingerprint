@@ -31,9 +31,22 @@ class SSHFingerprintConfig(PluginConfig):
         'export_weak_keys': 'fallback',
         # SSHFP fingerprint types to export: 1 = SHA-1, 2 = SHA-256
         'sshfp_fingerprint_types': [2],
+        # Rescan all hosts in scope every this many hours (a NetBox system job, scheduled when the
+        # rqworker starts); 0 = off
+        'rescan_interval_hours': 0,
+        # NetBox user the changes of the scheduled rescan are logged under; empty = not in the changelog
+        'rescan_user': '',
+        # Hosts scanned at the same time by the rescan and the bulk fetch
+        'scan_workers': 16,
         # Host statuses for which the first key of each type is accepted without approval
         'auto_accept_statuses': ['planned', 'staged'],
     }
+
+
+    def ready(self):
+        super().ready()
+        from .jobs import register_rescan
+        register_rescan()
 
 
 config = SSHFingerprintConfig
