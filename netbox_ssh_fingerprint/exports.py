@@ -14,8 +14,11 @@ from virtualization.models import VMInterface
 
 from .choices import HostKeyEndpointChoices, HostKeyStatusChoices
 from .keys import canonical_ip, host_pattern, known_hosts_lines, sshfp_records
+from .models import WEAK_Q, HostKey
 
 INCLUDE_CHOICES = ('both', 'names', 'ips')
+# Weak active keys (DSA, RSA < 2048) in the exports: only where the endpoint has no other key, always, never
+WEAK_KEY_CHOICES = ('fallback', 'all', 'none')
 
 
 def _config(name):
@@ -139,14 +142,39 @@ def vip_lines(keys, include='both', hashed=False):
     return lines
 
 
-def known_hosts(queryset, include='both', hashed=False, revoked=True, vips=True):
+def _slot(key):
+    return key.device_id, key.virtual_machine_id, key.endpoint
+
+
+def drop_weak(keys, weak_keys='fallback'):
+    """
+    Leave out weak active keys: with fallback only where the endpoint has a strong active key, so clients
+    use that one and a host with nothing better stays reachable; with none always; with all never.
+    Whether a strong key exists is checked in the database, not only among the keys given.
+    """
+    weak = [k for k in keys if k.status == HostKeyStatusChoices.ACTIVE and k.weak]
+    if weak_keys == 'all' or not weak:
+        return keys
+    drop = {k.pk for k in weak}
+    if weak_keys == 'fallback':
+        strong = HostKey.objects.filter(
+            Q(device_id__in={k.device_id for k in weak if k.device_id})
+            | Q(virtual_machine_id__in={k.virtual_machine_id for k in weak if k.virtual_machine_id}),
+            status=HostKeyStatusChoices.ACTIVE,
+        ).exclude(WEAK_Q)
+        strong_slots = {_slot(k) for k in strong.only('device_id', 'virtual_machine_id', 'endpoint')}
+        drop = {k.pk for k in weak if _slot(k) in strong_slots}
+    return [k for k in keys if k.pk not in drop]
+
+
+def known_hosts(queryset, include='both', hashed=False, revoked=True, vips=True, weak_keys='fallback'):
     """
     Active keys as normal entries, revoked keys with @revoked so ssh refuses them. Pending keys are left out.
     revoked=False drops the @revoked lines for clients that cannot parse them (Paramiko, so Netmiko and
-    Ansible network_cli); those reject unknown keys anyway.
+    Ansible network_cli); those reject unknown keys anyway. weak_keys: see drop_weak.
     """
     statuses = [HostKeyStatusChoices.ACTIVE] + ([HostKeyStatusChoices.REVOKED] if revoked else [])
-    keys = list(export_queryset(queryset.filter(status__in=statuses)))
+    keys = drop_weak(list(export_queryset(queryset.filter(status__in=statuses))), weak_keys)
     ports = ssh_ports({k.host for k in keys if k.endpoint == HostKeyEndpointChoices.HOST})
     lines = []
     for key in keys:
@@ -172,8 +200,8 @@ def sshfp_owner(key):
     return None
 
 
-def sshfp_zone(queryset):
-    keys = export_queryset(queryset.filter(status=HostKeyStatusChoices.ACTIVE))
+def sshfp_zone(queryset, weak_keys='fallback'):
+    keys = drop_weak(list(export_queryset(queryset.filter(status=HostKeyStatusChoices.ACTIVE))), weak_keys)
     fp_types = _config('sshfp_fingerprint_types')
     lines = []
     for key in keys:

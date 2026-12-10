@@ -95,8 +95,8 @@ class HostKeyView(generic.ObjectView):
 
     def get_extra_context(self, request, instance):
         return {
-            'known_hosts': exports.known_hosts(HostKey.objects.filter(pk=instance.pk)),
-            'sshfp': exports.sshfp_zone(HostKey.objects.filter(pk=instance.pk)),
+            'known_hosts': exports.known_hosts(HostKey.objects.filter(pk=instance.pk), weak_keys='all'),
+            'sshfp': exports.sshfp_zone(HostKey.objects.filter(pk=instance.pk), weak_keys='all'),
             'can_approve': request.user.has_perm('netbox_ssh_fingerprint.approve_hostkey'),
             'can_change': request.user.has_perm('netbox_ssh_fingerprint.change_hostkey'),
         }
@@ -349,7 +349,7 @@ def text_response(request, content, filename):
 def filtered_keys(request):
     queryset = HostKey.objects.restrict(request.user, 'view')
     params = request.GET.copy()
-    for option in ('include', 'hashed', 'revoked', 'vips', 'download'):
+    for option in ('include', 'hashed', 'revoked', 'vips', 'weak_keys', 'download'):
         params.pop(option, None)
     return filtersets.HostKeyFilterSet(params, queryset).qs
 
@@ -359,15 +359,21 @@ def _flag(request, name, default):
     return default if not value else value in ('1', 'true', 'yes', 'on')
 
 
+def weak_keys_option(request):
+    value = request.GET.get('weak_keys') or exports._config('export_weak_keys')
+    return value if value in exports.WEAK_KEY_CHOICES else 'fallback'
+
+
 def export_options(request):
     """
-    include=both|names|ips, hashed=1, revoked=0 and vips=0 (for Paramiko-based clients).
+    include=both|names|ips, hashed=1, revoked=0 and vips=0 (for Paramiko-based clients),
+    weak_keys=fallback|all|none.
     """
     include = request.GET.get('include') or exports._config('known_hosts_include')
     if include not in exports.INCLUDE_CHOICES:
         include = 'both'
     return {'include': include, 'hashed': _flag(request, 'hashed', False), 'revoked': _flag(request, 'revoked', True),
-            'vips': _flag(request, 'vips', True)}
+            'vips': _flag(request, 'vips', True), 'weak_keys': weak_keys_option(request)}
 
 
 class KnownHostsView(LoginRequiredMixin, View):
@@ -385,7 +391,8 @@ class SSHFPView(LoginRequiredMixin, View):
     SSHFP records of the active keys, as a zone file snippet.
     """
     def get(self, request):
-        return text_response(request, exports.sshfp_zone(filtered_keys(request)), 'sshfp.zone')
+        return text_response(request, exports.sshfp_zone(filtered_keys(request), weak_keys_option(request)),
+                             'sshfp.zone')
 
 
 class HostReportListView(generic.ObjectListView):

@@ -17,7 +17,7 @@ from netbox.api.viewsets import NetBoxModelViewSet
 from .. import actions, exports, filtersets, importer
 from ..choices import HostKeyStatusChoices
 from ..models import EndpointScan, HostKey
-from ..views import HOST_MODELS, export_options, filtered_keys
+from ..views import HOST_MODELS, export_options, filtered_keys, weak_keys_option
 from ..scan import summary
 from .serializers import EndpointScanSerializer, HostKeySerializer
 
@@ -201,4 +201,5 @@ class SSHFPView(APIView):
     def get(self, request):
         if not request.user.has_perm('netbox_ssh_fingerprint.view_hostkey'):
             raise APIPermissionDenied()
-        return HttpResponse(exports.sshfp_zone(filtered_keys(request)), content_type='text/plain; charset=utf-8')
+        return HttpResponse(exports.sshfp_zone(filtered_keys(request), weak_keys_option(request)),
+                            content_type='text/plain; charset=utf-8')

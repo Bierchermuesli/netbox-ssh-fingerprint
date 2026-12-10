@@ -14,7 +14,7 @@ from core.models import ObjectType
 from virtualization.models import VirtualMachine
 
 from netbox_ssh_fingerprint import actions, importer
-from netbox_ssh_fingerprint.models import EndpointScan, HostKey
+from netbox_ssh_fingerprint.models import WEAK_Q, EndpointScan, HostKey
 from netbox_ssh_fingerprint.scan import scan_host
 
 settings.ALLOWED_HOSTS = [*settings.ALLOWED_HOSTS, 'testserver']
@@ -196,6 +196,25 @@ try:
         check(lines and all(line.startswith(('|1|', '@revoked |1|')) for line in lines), 'known_hosts: hashed, site filter')
         r = c.get('/plugins/ssh-fingerprint/known-hosts/?revoked=0')
         check('@revoked' not in r.content.decode() and 'lab-ssh-7' in r.content.decode(), 'known_hosts: revoked=0')
+        # Give one host with a weak key a strong one too
+        from cryptography.hazmat.primitives import serialization as ser
+        from cryptography.hazmat.primitives.asymmetric import ed25519 as ed
+        weak_host = HostKey.objects.filter(WEAK_Q, status='active').first()
+        HostKey(device=weak_host.device, virtual_machine=weak_host.virtual_machine, endpoint=weak_host.endpoint,
+                status='active', public_key=ed.Ed25519PrivateKey.generate().public_key().public_bytes(
+                    ser.Encoding.OpenSSH, ser.PublicFormat.OpenSSH).decode()).save()
+        kh = c.get('/plugins/ssh-fingerprint/known-hosts/').content.decode()
+        weak_active = list(HostKey.objects.filter(WEAK_Q, status='active'))
+        with_strong = [k for k in weak_active if HostKey.objects.filter(
+            k.host_filter(), endpoint=k.endpoint, status='active').exclude(WEAK_Q).exists()]
+        only_weak = [k for k in weak_active if k not in with_strong]
+        kh_all = c.get('/plugins/ssh-fingerprint/known-hosts/?weak_keys=all').content.decode()
+        kh_none = c.get('/plugins/ssh-fingerprint/known-hosts/?weak_keys=none').content.decode()
+        check(with_strong and all(k.public_key not in kh and k.public_key in kh_all for k in with_strong),
+              f'known_hosts: weak key left out where a strong one exists ({len(with_strong)})')
+        check(only_weak and all(k.public_key in kh for k in only_weak)
+              and all(k.public_key not in kh_none for k in weak_active),
+              f'known_hosts: weak key kept where it is the only one ({len(only_weak)}), weak_keys=none drops all')
         r = c.get('/plugins/ssh-fingerprint/sshfp/')
         check('lab-ssh-7.dev.example.net. IN SSHFP 4 2 ' in r.content.decode(), 'SSHFP zone snippet')
 

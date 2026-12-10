@@ -12,6 +12,9 @@ from .choices import HostKeyEndpointChoices, HostKeySourceChoices, HostKeyStatus
 from .keys import InvalidKeyError, is_weak, parse_public_key
 from .policy import assess
 
+# The keys is_weak() rates weak, as a query
+WEAK_Q = Q(key_type='ssh-dss') | Q(key_type='ssh-rsa', bits__lt=2048)
+
 APPROVE_PERMISSION = 'netbox_ssh_fingerprint.approve_hostkey'
 FETCH_PERMISSION = 'netbox_ssh_fingerprint.fetch_hostkey'
 
