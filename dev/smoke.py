@@ -302,7 +302,8 @@ try:
         check(len(res['resolved_by_ip']) == 1 and res['resolved_by_ip'][0]['host'] == 'sw-thun-01'
               and 'cluster-dup' in res['resolved_by_ip'][0]['note'],
               f'the IP decides over a name pointing to another host ({res["resolved_by_ip"]})')
-        check(len(res['errors']) == 1 and 'SSH protocol 1' in res['errors'][0]['error'],
+        check(len(res['errors']) == 1 and 'SSH protocol 1' in res['errors'][0]['error']
+              and res['errors'][0]['text'].startswith('old-box,192.0.2.1 1024'),
               f'SSH-1 key line is explained ({res["errors"]})')
         r = c.post('/plugins/ssh-fingerprint/host-keys/import-known-hosts/', {'data': tricky, '_preview': '1'})
         body = r.content.decode()

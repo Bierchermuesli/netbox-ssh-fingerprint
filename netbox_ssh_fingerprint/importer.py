@@ -45,7 +45,7 @@ class Plan:
     items: list = field(default_factory=list)
     unmatched: list = field(default_factory=list)     # (lineno, patterns)
     ambiguous: list = field(default_factory=list)     # (lineno, patterns, [hosts], [(pattern, [hosts])])
-    errors: list = field(default_factory=list)        # (lineno, message)
+    errors: list = field(default_factory=list)        # (lineno, line excerpt, message)
 
     def by_category(self, category):
         return [i for i in self.items if i.category == category]
@@ -72,6 +72,11 @@ def _host_of_pattern(pattern):
     return pattern
 
 
+def _excerpt(line, limit=120):
+    line = line.strip()
+    return line if len(line) <= limit else line[:limit] + '…'
+
+
 def parse_known_hosts(text):
     entries, errors = [], []
     for lineno, raw in enumerate(text.splitlines(), 1):
@@ -84,21 +89,21 @@ def parse_known_hosts(text):
             if marker == '@revoked':
                 revoked = True
             else:
-                errors.append((lineno, f'{marker} lines are not supported'))
+                errors.append((lineno, _excerpt(raw), f'{marker} lines are not supported'))
                 continue
         hosts, _, keypart = line.strip().partition(' ')
         if hosts.startswith('|1|'):
-            errors.append((lineno, 'hashed host name cannot be matched; export the file without HashKnownHosts'))
+            errors.append((lineno, _excerpt(raw), 'hashed host name cannot be matched; export the file without HashKnownHosts'))
             continue
         fields = keypart.split()
         if len(fields) >= 3 and all(f.isdigit() for f in fields[:3]):
-            errors.append((lineno, f'SSH protocol 1 key (RSA {fields[0]} bit): SSH-1 is obsolete and not '
+            errors.append((lineno, _excerpt(raw), f'SSH protocol 1 key (RSA {fields[0]} bit): SSH-1 is obsolete and not '
                                    f'supported. If the host still offers it, it needs an SSH-2 host key.'))
             continue
         try:
             key = parse_public_key(keypart)
         except InvalidKeyError as e:
-            errors.append((lineno, str(e)))
+            errors.append((lineno, _excerpt(raw), str(e)))
             continue
         patterns = [h for h in (_host_of_pattern(p) for p in hosts.split(',')) if h]
         entries.append(Entry(lineno=lineno, patterns=patterns, key=key, revoked=revoked))

@@ -140,7 +140,7 @@ class ImportKnownHostsView(APIView):
                           for n, p, m, d in plan.ambiguous],
             'resolved_by_ip': [{'line': i.entry.lineno, 'host': str(i.host), 'note': i.note}
                                for i in plan.resolved_by_ip],
-            'errors': [{'line': n, 'error': e} for n, e in plan.errors],
+            'errors': [{'line': n, 'text': t, 'error': e} for n, t, e in plan.errors],
         }
         if request.data.get('dry_run'):
             return Response(result)

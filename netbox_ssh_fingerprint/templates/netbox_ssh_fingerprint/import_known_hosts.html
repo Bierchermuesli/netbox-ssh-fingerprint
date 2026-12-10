@@ -146,8 +146,11 @@
         <div class="card">
           <h2 class="card-header">{% trans "Unreadable lines" %}</h2>
           <table class="table table-hover">
-            {% for lineno, error in plan.errors|slice:limit %}
-              <tr><td class="small text-muted">{{ lineno }}</td><td class="small">{{ error }}</td></tr>
+            {% for lineno, text, error in plan.errors|slice:limit %}
+              <tr>
+                <td class="small text-muted">{{ lineno }}</td>
+                <td class="small">{{ error }}<div class="font-monospace text-muted text-break">{{ text }}</div></td>
+              </tr>
             {% endfor %}
           </table>
         </div>

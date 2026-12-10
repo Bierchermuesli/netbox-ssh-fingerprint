@@ -38,8 +38,8 @@ class Command(BaseCommand):
                 self.stdout.write(f'ambiguous line {lineno}: {matches}')
             for item in plan.resolved_by_ip:
                 self.stdout.write(f'by IP     line {item.entry.lineno}: {item.host} ({item.note})')
-            for lineno, error in plan.errors:
-                self.stdout.write(f'error     line {lineno}: {error}')
+            for lineno, text, error in plan.errors:
+                self.stdout.write(f'error     line {lineno}: {error}\n          {text}')
             if not apply:
                 self.stdout.write('Dry run; use --apply to import.')
                 return
