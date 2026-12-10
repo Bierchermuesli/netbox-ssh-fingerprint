@@ -29,7 +29,7 @@ services:
     entrypoint:
       - sh
       - -c
-      - rm -rf /tmp/plugin && cp -r /src /tmp/plugin && rm -rf /tmp/plugin/dev
+      - rm -rf /tmp/plugin && cp -r /src /tmp/plugin && rm -rf /tmp/plugin/dev /tmp/plugin/build /tmp/plugin/*.egg-info
         && /usr/local/bin/uv pip install -q --python /opt/netbox/venv/bin/python /tmp/plugin
         && exec /opt/netbox/docker-entrypoint.sh /opt/netbox/launch-netbox.sh
     ports:
@@ -47,7 +47,7 @@ services:
     entrypoint:
       - sh
       - -c
-      - rm -rf /tmp/plugin && cp -r /src /tmp/plugin && rm -rf /tmp/plugin/dev
+      - rm -rf /tmp/plugin && cp -r /src /tmp/plugin && rm -rf /tmp/plugin/dev /tmp/plugin/build /tmp/plugin/*.egg-info
         && /usr/local/bin/uv pip install -q --python /opt/netbox/venv/bin/python /tmp/plugin
         && exec /opt/netbox/venv/bin/python /opt/netbox/netbox/manage.py rqworker high default low
     depends_on:
@@ -82,7 +82,7 @@ services:
     entrypoint:
       - sh
       - -c
-      - rm -rf /tmp/plugin && cp -r /src /tmp/plugin && rm -rf /tmp/plugin/dev
+      - rm -rf /tmp/plugin && cp -r /src /tmp/plugin && rm -rf /tmp/plugin/dev /tmp/plugin/build /tmp/plugin/*.egg-info
         && /usr/local/bin/uv pip install -q --python /opt/netbox/venv/bin/python /tmp/plugin
         && /opt/netbox/venv/bin/python /opt/netbox/netbox/manage.py shell < /demo/seed.py
     depends_on:

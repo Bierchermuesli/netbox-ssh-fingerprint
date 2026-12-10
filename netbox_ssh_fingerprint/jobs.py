@@ -29,7 +29,7 @@ class FetchHostKeysJob(JobRunner):
         # Devices and VMs cannot own jobs in NetBox, so the host is passed as arguments
         host = ContentType.objects.get_for_id(object_type_id).get_object_for_this_type(pk=object_id)
         with apply_request_processors(job_request(self.job.user)):
-            scan_host(host, logger=self.logger)
+            scan_host(host, logger=self.logger, user=self.job.user)
 
     @classmethod
     def enqueue_for(cls, host, user):

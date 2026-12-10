@@ -9,6 +9,17 @@ from .jobs import FetchHostKeysJob
 from .models import APPROVE_PERMISSION, FETCH_PERMISSION, HostKey
 from .scan import scan_host
 
+CHANGE_PERMISSION = 'netbox_ssh_fingerprint.change_hostkey'
+
+
+def require(user, perm, key, message):
+    """
+    The permission for this key: object permissions with constraints (site, tenant, ...) are evaluated
+    against it, not only whether the user has the permission somewhere.
+    """
+    if not user.has_perm(perm, key):
+        raise PermissionDenied(message)
+
 
 def _save(key, status):
     key.snapshot()
@@ -23,10 +34,11 @@ def approve(key, user):
     Make the key the active one of its type. The previously active key of that type is revoked, so a
     host that presents it again is refused (re-install, RMA).
     """
-    if not user.has_perm(APPROVE_PERMISSION):
-        raise PermissionDenied('Approving host keys requires the approve permission.')
+    message = 'Approving host keys requires the approve permission.'
+    require(user, APPROVE_PERMISSION, key, message)
     replaced = []
     for old in key.same_slot().filter(status=HostKeyStatusChoices.ACTIVE).select_for_update(of=('self',)):
+        require(user, APPROVE_PERMISSION, old, message)
         _save(old, HostKeyStatusChoices.REVOKED)
         replaced.append(old)
     key = HostKey.objects.select_for_update(of=('self',)).get(pk=key.pk)
@@ -68,6 +80,8 @@ def bulk_approve(keys, user, include_mismatches=False):
     for key in groups['new'] + (groups['mismatch'] if include_mismatches else []):
         try:
             approved.append(approve(key, user)[0])
+        except PermissionDenied as e:
+            errors.append((key, str(e)))
         except ValidationError as e:
             errors.append((key, '; '.join(e.messages)))
     return groups, approved, errors
@@ -75,8 +89,7 @@ def bulk_approve(keys, user, include_mismatches=False):
 
 @transaction.atomic
 def revoke(key, user):
-    if not user.has_perm('netbox_ssh_fingerprint.change_hostkey'):
-        raise PermissionDenied('Revoking host keys requires the change permission.')
+    require(user, CHANGE_PERMISSION, key, 'Revoking host keys requires the change permission.')
     _save(key, HostKeyStatusChoices.REVOKED)
     return key
 
@@ -87,10 +100,11 @@ def replace_hardware(host, user):
     RMA or re-install: revoke all active keys of the host. A following scan records the new keys as
     pending; they need approval unless the host is in a setup status (planned, staged).
     """
-    if not user.has_perm('netbox_ssh_fingerprint.change_hostkey'):
+    if not user.has_perm(CHANGE_PERMISSION):
         raise PermissionDenied('Revoking host keys requires the change permission.')
     keys = list(host.ssh_host_keys.filter(status=HostKeyStatusChoices.ACTIVE))
     for key in keys:
+        require(user, CHANGE_PERMISSION, key, f'Revoking the keys of {host} requires the change permission.')
         _save(key, HostKeyStatusChoices.REVOKED)
     return keys
 
@@ -106,7 +120,7 @@ def fetch_now(host, user):
     """
     if not can_fetch(user):
         raise PermissionDenied('Fetching host keys requires the fetch permission.')
-    return scan_host(host)
+    return scan_host(host, user=user)
 
 
 def enqueue_fetch(host, user):

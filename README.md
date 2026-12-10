@@ -8,7 +8,7 @@ truth, and hands them out as `known_hosts` files and SSHFP records. It fetches a
 the hosts, reports hosts without keys, changed keys, weak keys and duplicates, and shows which hosts
 offer a post-quantum key exchange.
 
-Requires NetBox 4.6.5 or newer.
+Requires NetBox 4.6.5 or newer; tested with 4.6 and 4.7.
 
 ## Why
 
@@ -50,7 +50,8 @@ Attacks:
   and SSHFP digests are derived from it.
 - **Lifecycle**: `pending`, `active`, `revoked`. Activating a key needs the `approve` permission. A host
   in status `planned` or `staged` gets its first key of each type accepted automatically, so
-  provisioning needs no manual step. Approving a new key revokes the previous one of that type.
+  provisioning needs no manual step. Approving a new key revokes the previous one of that type. A
+  recorded key cannot be changed to another key, host or endpoint: that is a new key and needs approval.
 - **Fetch & verify** button on device and VM pages (`fetch` permission). Connects to the host right
   away, reads its keys and compares them; the result shows on the host page. New keys wait for
   approval; a key that differs from the active one is a mismatch. Changes land in the NetBox changelog
@@ -141,7 +142,7 @@ SSH ports of the hosts.
 | `known_hosts_include` | `both` | Default for `include`: `names`, `ips` or `both`. |
 | `ssh_service_name` | `ssh` | A NetBox service with this name sets a non-standard SSH port. |
 | `stale_days` | `30` | Active keys not seen by a scan for longer count as stale. |
-| `fetch_timeout` | `5` | Seconds per connection attempt. |
+| `fetch_timeout` | `5` | Seconds per connection, from connect to host key. Fetching one endpoint takes at most three times this. |
 | `sshfp_fingerprint_types` | `[2]` | SSHFP fingerprint types: `1` SHA-1, `2` SHA-256. |
 | `auto_accept_statuses` | `['planned', 'staged']` | Host statuses whose first key of each type is accepted without approval. |
 
@@ -152,6 +153,10 @@ such as a site), plus two actions:
 
 - `approve`: activate a key. Without it, new keys can only be saved as `pending`.
 - `fetch`: start the fetch & verify job.
+
+Constraints apply to these actions too, checked against each key: with `{"device__site": 3}` a user
+approves, revokes, imports and fetches only keys of that site's devices. A fetch or a scan import that
+would record keys outside the user's permission records nothing.
 
 Give scanners and automation their own user and token, and people their own permissions.
 

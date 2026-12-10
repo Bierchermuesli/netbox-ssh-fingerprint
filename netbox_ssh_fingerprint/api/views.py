@@ -142,12 +142,12 @@ class ImportKnownHostsView(APIView):
         if request.data.get('dry_run'):
             return Response(result)
         if mode == 'scan':
-            observed = importer.apply_observed(plan)
+            observed = _run(lambda: importer.apply_observed(plan, user=request.user))
             result['result'] = importer.observed_counts(observed)
             result['mismatched'] = [k.pk for r in observed for k in r.result.mismatched]
             result['revoked_seen'] = [k.pk for r in observed for k in r.result.revoked_seen]
         else:
-            created, errors = importer.apply_import(plan, status_)
+            created, errors = importer.apply_import(plan, status_, user=request.user)
             result['created'] = [k.pk for k in created]
             result['errors'] += [{'line': n, 'error': e} for n, e in errors]
         return Response(result)

@@ -379,8 +379,10 @@ for name in ('sw-thun-05', 'srv-zh-03'):
                                    weak_algorithms=[], kex=[], host_key_algorithms=[], ciphers=[], macs=[])
 
 # SSH on a non-standard port
+ssh_port = ({'port_mappings': ['tcp/2222']} if any(f.name == 'port_mappings' for f in Service._meta.fields)
+            else {'protocol': 'tcp', 'ports': [2222]})  # NetBox 4.7 / 4.6
 get(Service, name='ssh', parent_object_type=ContentType.objects.get_for_model(VirtualMachine),
-    parent_object_id=hosts['vm-jump-01'].pk, defaults={'protocol': 'tcp', 'ports': [2222]})
+    parent_object_id=hosts['vm-jump-01'].pk, defaults=ssh_port)
 
 print('seeded:', HostKey.objects.count(), 'host keys,', EndpointScan.objects.count(), 'scans,',
       Device.objects.count(), 'devices,', VirtualMachine.objects.count(), 'VMs')

@@ -40,13 +40,28 @@ def ssh_ports(hosts):
     ports = {}
     for ct_id, ids in by_type.items():
         services = Service.objects.filter(
-            parent_object_type_id=ct_id, parent_object_id__in=ids,
-            name__iexact=_config('ssh_service_name'), protocol='tcp',
-        )
+            parent_object_type_id=ct_id, parent_object_id__in=ids, name__iexact=_config('ssh_service_name'),
+        ).order_by('pk')
         for svc in services:
-            if svc.ports:
-                ports.setdefault((ct_id, svc.parent_object_id), svc.ports[0])
+            port = _tcp_port(svc)
+            if port:
+                ports.setdefault((ct_id, svc.parent_object_id), port)
     return ports
+
+
+def _tcp_port(service):
+    """
+    The first TCP port of a service: NetBox 4.7 stores "tcp/2222" strings in port_mappings, earlier
+    versions a protocol and a list of ports.
+    """
+    mappings = service.__dict__.get('port_mappings')
+    if mappings is None:
+        return service.ports[0] if service.protocol == 'tcp' and service.ports else None
+    for mapping in mappings:
+        protocol, _, port = mapping.partition('/')
+        if protocol == 'tcp' and port.isdigit():
+            return int(port)
+    return None
 
 
 def endpoint_addresses(key):

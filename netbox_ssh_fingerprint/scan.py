@@ -4,7 +4,8 @@ Fetch the host keys of a device or VM, compare them with the stored keys and rec
 from dataclasses import dataclass, field
 
 from django.contrib.contenttypes.models import ContentType
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
 from django.utils import timezone
 
 from dcim.models import Device
@@ -13,7 +14,7 @@ from netbox.plugins import get_plugin_config
 from .choices import HostKeyEndpointChoices, HostKeySourceChoices, HostKeyStatusChoices
 from .exports import ssh_ports
 from .keys import canonical_ip
-from .models import EndpointScan, HostKey
+from .models import FETCH_PERMISSION, EndpointScan, HostKey
 from .probe import probe
 
 
@@ -28,6 +29,9 @@ class EndpointResult:
     new_pending: list = field(default_factory=list)   # waiting for approval, no active key of that type yet
     mismatched: list = field(default_factory=list)    # differs from the active key of that type
     revoked_seen: list = field(default_factory=list)  # the host presented a revoked key
+
+    def all_keys(self):
+        return self.matched + self.new_active + self.new_pending + self.mismatched + self.revoked_seen
 
 
 def host_field(host):
@@ -47,10 +51,13 @@ def endpoints(host):
     return result
 
 
-def record_keys(host, endpoint, keys, now=None):
+def record_keys(host, endpoint, keys, now=None, user=None, perm=None):
     """
     Store what a scan found. Known keys get last_seen (without a changelog entry). New keys are
     accepted automatically only while the host is being set up; otherwise they wait for approval.
+
+    With a user, every key involved must be within the user's perm (e.g. fetch limited to some sites);
+    otherwise PermissionDenied, and the caller's transaction undoes the changes.
     """
     now = now or timezone.now()
     out = EndpointResult(endpoint=endpoint)
@@ -90,6 +97,10 @@ def record_keys(host, endpoint, keys, now=None):
             out.mismatched.append(new)
         else:
             out.new_pending.append(new)
+    if user is not None:
+        for key in out.all_keys():
+            if not user.has_perm(perm, key):
+                raise PermissionDenied(f'No {perm.split(".")[-1].split("_")[0]} permission for the keys of {host}.')
     return out
 
 
@@ -113,9 +124,10 @@ def record_probe(host, endpoint, result, now=None):
     scan.save()
 
 
-def scan_host(host, logger=None, prober=probe):
+def scan_host(host, logger=None, prober=probe, user=None):
     """
     Probe each endpoint of the host (the first reachable address wins) and record keys and algorithms.
+    With a user, the keys must be within the user's fetch permission (see record_keys).
     """
     timeout = get_plugin_config('netbox_ssh_fingerprint', 'fetch_timeout')
     ct = ContentType.objects.get_for_model(host)
@@ -130,11 +142,12 @@ def scan_host(host, logger=None, prober=probe):
             if result.reachable:
                 break
         now = timezone.now()
-        record_probe(host, endpoint, result, now)
-        if result.reachable:
-            out = record_keys(host, endpoint, result.keys, now)
-        else:
-            out = EndpointResult(endpoint=endpoint)
+        with transaction.atomic():
+            record_probe(host, endpoint, result, now)
+            if result.reachable:
+                out = record_keys(host, endpoint, result.keys, now, user=user, perm=FETCH_PERMISSION)
+            else:
+                out = EndpointResult(endpoint=endpoint)
         out.address, out.reachable, out.error = result.address, result.reachable, '; '.join(result.errors)
         results.append(out)
         if logger:
