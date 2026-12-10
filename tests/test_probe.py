@@ -94,3 +94,36 @@ def test_ssh1_only_server():
     result = probe.probe('127.0.0.1', serve(handler), 2)
     assert not result.reachable
     assert result.errors == ['Server speaks only SSH protocol 1 (SSH-1.5-OldBox)']
+
+
+def test_replayed_host_key_is_refused():
+    """
+    A server that presents someone's public key without holding the private key: reachable, but the key
+    is not taken and the result says why.
+    """
+    from cryptography.hazmat.primitives.asymmetric import ed25519, x25519
+
+    victim = ed25519.Ed25519PrivateKey.generate().public_key().public_bytes_raw()
+    kexinit = (
+        bytes([probe.MSG_KEXINIT]) + b'\0' * 16
+        + probe._namelist(['curve25519-sha256']) + probe._namelist(['ssh-ed25519'])
+        + probe._namelist(['aes128-ctr']) * 2 + probe._namelist(['hmac-sha2-256']) * 2
+        + probe._namelist(['none']) * 2 + probe._namelist([]) * 2 + b'\0' + b'\0' * 4
+    )
+
+    def handler(conn):
+        conn.sendall(b'SSH-2.0-impostor\r\n')
+        conn.recv(4096)
+        conn.sendall(packet(kexinit))
+        conn.recv(4096)
+        server = x25519.X25519PrivateKey.generate().public_key().public_bytes_raw()
+        reply = (bytes([probe.MSG_KEX_REPLY])
+                 + probe._string(probe._string('ssh-ed25519') + probe._string(victim))
+                 + probe._string(server)
+                 + probe._string(probe._string('ssh-ed25519') + probe._string(b'\1' * 64)))
+        conn.sendall(packet(reply))
+        conn.recv(4096)
+
+    result = probe.probe('127.0.0.1', serve(handler), 2)
+    assert result.reachable and not result.keys
+    assert result.errors[0].startswith(probe.SIGNATURE_INVALID)

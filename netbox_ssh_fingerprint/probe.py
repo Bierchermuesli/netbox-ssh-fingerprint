@@ -5,6 +5,7 @@ the algorithms the server offers (its KEXINIT). It never authenticates and never
 Unlike a current ssh-keyscan it also talks to legacy servers that only offer ssh-rsa, ssh-dss,
 diffie-hellman-group1-sha1 or group-exchange-sha1, which is common on older network devices.
 """
+import hashlib
 import os
 import secrets
 import socket
@@ -12,6 +13,7 @@ import struct
 import time
 from dataclasses import dataclass, field
 
+from . import sshsig
 from .keys import InvalidKeyError, PublicKey, parse_blob
 
 CLIENT_BANNER = b'SSH-2.0-netbox_ssh_fingerprint_probe\r\n'
@@ -73,6 +75,7 @@ DH_GROUPS = {
     'diffie-hellman-group1-sha1': 1024,
 }
 GEX = ('diffie-hellman-group-exchange-sha256', 'diffie-hellman-group-exchange-sha1')
+GEX_SIZES = (1024, 2048, 8192)  # min, preferred, max bits of the group we ask for
 X25519 = ('curve25519-sha256', 'curve25519-sha256@libssh.org')
 ECDH = ('ecdh-sha2-nistp256', 'ecdh-sha2-nistp384', 'ecdh-sha2-nistp521')
 
@@ -112,6 +115,19 @@ PROBE_BUDGET = 3
 
 class ProbeError(Exception):
     pass
+
+
+SIGNATURE_INVALID = 'HOST KEY SIGNATURE INVALID: the server does not hold the key it presented ' \
+                    '(replayed key or interception)'
+
+
+class SignatureFailure(ProbeError):
+    """
+    The server answered but could not prove it holds the presented host key.
+    """
+    def __init__(self, banner, offer, message):
+        super().__init__(message)
+        self.banner, self.offer = banner, offer
 
 
 @dataclass
@@ -229,6 +245,7 @@ class _Connection:
         for _ in range(50):  # servers may send other lines before the version line
             line = self._readline(256)
             if line.startswith(b'SSH-'):
+                self.server_version = line.rstrip(b'\r\n')  # exactly as sent, for the exchange hash
                 banner = line.decode('ascii', 'replace').strip()
                 if banner.startswith('SSH-1.') and not banner.startswith('SSH-1.99-'):
                     raise ProbeError(f'Server speaks only SSH protocol 1 ({banner})')
@@ -279,23 +296,61 @@ def parse_kexinit(reader):
     )
 
 
-def _ephemeral(kex):
+KEX_HASHES = {
+    'curve25519-sha256': hashlib.sha256, 'curve25519-sha256@libssh.org': hashlib.sha256,
+    'ecdh-sha2-nistp256': hashlib.sha256, 'ecdh-sha2-nistp384': hashlib.sha384,
+    'ecdh-sha2-nistp521': hashlib.sha512,
+    'diffie-hellman-group14-sha256': hashlib.sha256, 'diffie-hellman-group16-sha512': hashlib.sha512,
+    'diffie-hellman-group18-sha512': hashlib.sha512, 'diffie-hellman-group14-sha1': hashlib.sha1,
+    'diffie-hellman-group1-sha1': hashlib.sha1,
+    'diffie-hellman-group-exchange-sha256': hashlib.sha256, 'diffie-hellman-group-exchange-sha1': hashlib.sha1,
+}
+
+
+class _ClientExchange:
     """
-    Our public value for the key exchange. The secret is thrown away; we only need the server's reply.
+    Our side of one key exchange: the public value we send and the shared secret K from the server's
+    value, both needed for the exchange hash the server signs. Nothing is derived from K beyond that.
     """
-    if kex in X25519:
-        from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
-        return _string(X25519PrivateKey.generate().public_key().public_bytes_raw())
-    if kex in ECDH:
-        from cryptography.hazmat.primitives.asymmetric import ec
-        from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
-        curve = {'ecdh-sha2-nistp256': ec.SECP256R1, 'ecdh-sha2-nistp384': ec.SECP384R1,
-                 'ecdh-sha2-nistp521': ec.SECP521R1}[kex]()
-        point = ec.generate_private_key(curve).public_key().public_bytes(
-            Encoding.X962, PublicFormat.UncompressedPoint)
-        return _string(point)
-    p = _prime(DH_GROUPS[kex])
-    return _mpint(pow(2, secrets.randbits(256) | 1, p))
+    def __init__(self, kex, p=None, g=2):
+        self.kex = kex
+        if kex in X25519:
+            from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
+            self.private = X25519PrivateKey.generate()
+            self.public = _string(self.private.public_key().public_bytes_raw())
+        elif kex in ECDH:
+            from cryptography.hazmat.primitives.asymmetric import ec
+            from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+            self.curve = {'ecdh-sha2-nistp256': ec.SECP256R1, 'ecdh-sha2-nistp384': ec.SECP384R1,
+                          'ecdh-sha2-nistp521': ec.SECP521R1}[kex]()
+            self.private = ec.generate_private_key(self.curve)
+            self.public = _string(self.private.public_key().public_bytes(
+                Encoding.X962, PublicFormat.UncompressedPoint))
+        else:
+            self.p = p or _prime(DH_GROUPS[kex])
+            self.x = secrets.randbits(256) | 1
+            self.public = _mpint(pow(g, self.x, self.p))
+
+    def shared(self, reader):
+        """
+        Read the server's value from the reply: (its encoding for the hash, K).
+        """
+        if self.kex in X25519:
+            from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PublicKey
+            server = reader.string()
+            secret = self.private.exchange(X25519PublicKey.from_public_bytes(server))
+            if not any(secret):
+                raise ProbeError('Invalid curve25519 value from the server')
+            return _string(server), int.from_bytes(secret, 'big')
+        if self.kex in ECDH:
+            from cryptography.hazmat.primitives.asymmetric import ec
+            server = reader.string()
+            peer = ec.EllipticCurvePublicKey.from_encoded_point(self.curve, server)
+            return _string(server), int.from_bytes(self.private.exchange(ec.ECDH(), peer), 'big')
+        f = reader.mpint()
+        if not 1 < f < self.p - 1:
+            raise ProbeError('Invalid DH value from the server')
+        return _mpint(f), pow(f, self.x, self.p)
 
 
 def _negotiate(client, server, what):
@@ -307,37 +362,55 @@ def _negotiate(client, server, what):
 
 def fetch_one(address, port, timeout, host_key_algorithms):
     """
-    One connection: banner, KEXINIT and key exchange until the server's reply carries its host key.
-    Returns (banner, server offer, host key blob).
+    One connection: banner, KEXINIT and key exchange until the server has proven it holds the host key
+    it presents (its signature over the exchange hash). Returns (banner, server offer, host key blob).
     """
     conn = _Connection(address, port, timeout)
     try:
         banner = conn.banner()
-        conn.send(_kexinit(host_key_algorithms))
+        client_kexinit = _kexinit(host_key_algorithms)
+        conn.send(client_kexinit)
         msg, reader = conn.recv()
         if msg != MSG_KEXINIT:
             raise ProbeError(f'Expected KEXINIT, got message {msg}')
+        server_kexinit = bytes([msg]) + reader.data
         offer = parse_kexinit(reader)
         kex = _negotiate(CLIENT_KEX, offer.kex, 'key exchange')
-        _negotiate(host_key_algorithms, offer.host_key_algorithms, 'host key')
+        algorithm = _negotiate(host_key_algorithms, offer.host_key_algorithms, 'host key')
 
+        gex_params = b''
         if kex in GEX:
-            conn.send(bytes([MSG_GEX_REQUEST]) + struct.pack('>III', 1024, 2048, 8192))
+            conn.send(bytes([MSG_GEX_REQUEST]) + struct.pack('>III', *GEX_SIZES))
             msg, reader = conn.recv()
             if msg != MSG_KEX_REPLY:
                 raise ProbeError(f'Expected DH group, got message {msg}')
             p, g = reader.mpint(), reader.mpint()
             if not (1024 <= p.bit_length() <= 8192 and p % 2 and 1 < g < p - 1):
                 raise ProbeError('Unusable DH group from the server')
-            conn.send(bytes([MSG_GEX_INIT]) + _mpint(pow(g, secrets.randbits(256) | 1, p)))
+            exchange = _ClientExchange(kex, p, g)
+            gex_params = struct.pack('>III', *GEX_SIZES) + _mpint(p) + _mpint(g)
+            conn.send(bytes([MSG_GEX_INIT]) + exchange.public)
             expected = MSG_GEX_REPLY
         else:
-            conn.send(bytes([MSG_KEX_INIT]) + _ephemeral(kex))
+            exchange = _ClientExchange(kex)
+            conn.send(bytes([MSG_KEX_INIT]) + exchange.public)
             expected = MSG_KEX_REPLY
         msg, reader = conn.recv()
         if msg != expected:
             raise ProbeError(f'Expected key exchange reply, got message {msg}')
-        return banner, offer, reader.string()
+        host_key = reader.string()
+        server_value, secret = exchange.shared(reader)
+        signature = reader.string()
+        exchange_hash = KEX_HASHES[kex](
+            _string(CLIENT_BANNER.rstrip(b'\r\n')) + _string(conn.server_version) + _string(client_kexinit)
+            + _string(server_kexinit) + _string(host_key) + gex_params + exchange.public + server_value
+            + _mpint(secret)
+        ).digest()
+        try:
+            sshsig.verify(host_key, signature, exchange_hash, algorithm)
+        except sshsig.SignatureError as e:
+            raise SignatureFailure(banner, offer, f'{SIGNATURE_INVALID} ({algorithm}: {e})')
+        return banner, offer, host_key
     finally:
         conn.close()
 
@@ -351,11 +424,15 @@ def probe(address, port=22, timeout=5):
     budget_end = time.monotonic() + PROBE_BUDGET * timeout
     try:
         banner, offer, blob = fetch_one(address, port, timeout, ALL_HOST_KEY_ALGORITHMS)
+        blobs = [blob]
+    except SignatureFailure as e:  # reachable, but its keys cannot be trusted
+        result.banner, result.offer = e.banner, e.offer
+        result.errors.append(str(e))
+        return result
     except Exception as e:  # the server is untrusted input: any failure is a result, not a crash
         result.errors.append(_describe(e))
         return result
     result.banner, result.offer = banner, offer
-    blobs = [blob]
 
     first_type = _key_type(blob)
     for family, algorithms in HOST_KEY_FAMILIES.items():
