@@ -64,6 +64,21 @@
       loop: [ed25519, ecdsa, rsa]
       when: host_keys_from_facts | bool and ('ssh_host_key_' ~ item ~ '_public') in ansible_facts
 
+    # Not in the Ansible facts yet (OpenSSH 10.6 and newer generate it by default)
+    - name: Read the post-quantum host key
+      ansible.builtin.slurp:
+        src: /etc/ssh/ssh_host_mldsa44_ed25519_key.pub
+      register: pq_host_key
+      failed_when: false
+      when: host_keys_from_facts | bool
+
+    - name: Line from the post-quantum host key
+      ansible.builtin.set_fact:
+        host_key_lines: >-
+          {{ host_key_lines | default([])
+             + [ssh_pattern ~ ' ' ~ ((pq_host_key.content | b64decode).split()[:2] | join(' '))] }}
+      when: host_keys_from_facts | bool and pq_host_key.content is defined
+
     - name: Hosts without an answer
       ansible.builtin.debug:
         msg: "No host key from {{ ssh_target }}: {{ keyscan.stderr | default('') | trim }}"

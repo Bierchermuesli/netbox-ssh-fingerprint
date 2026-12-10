@@ -424,6 +424,26 @@ try:
         check(denied(lambda: importer.apply_observed(plan, user=site_op)),
               'site user cannot record scan results for another site')
 
+        # Post-quantum host key (ssh-mldsa44-ed25519, OpenSSH 10.6+)
+        from netbox_ssh_fingerprint.probe import probe
+        from netbox_ssh_fingerprint.scan import record_keys
+        pq = probe('192.168.250.14', 22, 5)
+        pq_types = sorted(k.key_type for k in pq.keys)
+        check('ssh-mldsa44-ed25519' in pq_types and not pq.errors,
+              f'probe reads and verifies the ML-DSA hybrid key ({pq.banner}: {pq_types} {pq.errors})')
+        pq_host = Device.objects.create(name='pq-host', site=lab.site, role=lab.role, device_type=lab.device_type)
+        record_keys(pq_host, 'host', pq.keys)
+        mldsa_key = pq_host.ssh_host_keys.get(key_type='ssh-mldsa44-ed25519')
+        actions.approve(mldsa_key, admin)
+        actions.approve(pq_host.ssh_host_keys.get(key_type='ssh-ed25519'), admin)
+        kh = c.get(f'/plugins/ssh-fingerprint/known-hosts/?device_id={pq_host.pk}').content.decode()
+        zone = c.get(f'/plugins/ssh-fingerprint/sshfp/?device_id={pq_host.pk}').content.decode()
+        check(f'pq-host ssh-mldsa44-ed25519 {mldsa_key.public_key}' in kh and 'SSHFP 4 2' in zone
+              and len(zone.splitlines()) == 1,
+              f'ML-DSA key in known_hosts, not in SSHFP (no number assigned) ({len(zone.splitlines())} SSHFP)')
+        r = c.get('/plugins/ssh-fingerprint/report/')
+        check(r.status_code == 200 and 'ML-DSA-44 + Ed25519' in r.content.decode(), 'report counts ML-DSA keys')
+
         # Bulk fetch from a report list, and the scheduled rescan
         from core.models import Job
         from netbox_ssh_fingerprint import bulk

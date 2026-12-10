@@ -109,3 +109,42 @@ def test_garbage_signature():
     blob, _ = ed25519_pair()
     with pytest.raises(sshsig.SignatureError):
         sshsig.verify(blob, b'\x00\x00\x00\xffabc', DATA, 'ssh-ed25519')
+
+
+def mldsa44_ed25519_pair():
+    from cryptography.hazmat.primitives.asymmetric import mldsa
+    pq, classic = mldsa.MLDSA44PrivateKey.generate(), ed25519.Ed25519PrivateKey.generate()
+    blob = string('ssh-mldsa44-ed25519') + string(
+        pq.public_key().public_bytes_raw() + classic.public_key().public_bytes_raw())
+
+    def sign(data, alg='ssh-mldsa44-ed25519'):
+        import hashlib
+        label = sshsig.MLDSA44_ED25519_LABEL
+        message = sshsig.COMPOSITE_PREFIX + label + b'\0' + hashlib.sha512(data).digest()
+        return string(alg) + string(pq.sign(message, context=label) + classic.sign(message))
+    return blob, sign
+
+
+def test_mldsa44_ed25519_valid():
+    blob, sign = mldsa44_ed25519_pair()
+    sshsig.verify(blob, sign(DATA), DATA, 'ssh-mldsa44-ed25519')
+
+
+def test_mldsa44_ed25519_replayed_or_other_data():
+    blob, sign = mldsa44_ed25519_pair()
+    _, other_sign = mldsa44_ed25519_pair()
+    with pytest.raises(sshsig.SignatureError):
+        sshsig.verify(blob, other_sign(DATA), DATA, 'ssh-mldsa44-ed25519')
+    with pytest.raises(sshsig.SignatureError):
+        sshsig.verify(blob, sign(b'other'), DATA, 'ssh-mldsa44-ed25519')
+
+
+def test_mldsa44_ed25519_needs_both_parts():
+    """
+    A valid ML-DSA part with the Ed25519 part of another signature must fail, and the other way round.
+    """
+    blob, sign = mldsa44_ed25519_pair()
+    good = sshsig.strings(sign(DATA))[1]
+    for broken in (good[:2420] + bytes(64), bytes(2420) + good[2420:]):
+        with pytest.raises(sshsig.SignatureError):
+            sshsig.verify(blob, string('ssh-mldsa44-ed25519') + string(broken), DATA, 'ssh-mldsa44-ed25519')

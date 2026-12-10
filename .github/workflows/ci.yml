@@ -22,7 +22,7 @@ jobs:
       - name: Start NetBox with the plugin, demo data and SSH containers
         working-directory: dev
         run: |
-          docker compose up -d --wait netbox ssh-10 ssh-9 ssh-8 ssh-7
+          docker compose up -d --wait netbox ssh-10 ssh-9 ssh-8 ssh-7 ssh-pq
           docker compose run --rm seed
       - name: Smoke test
         working-directory: dev

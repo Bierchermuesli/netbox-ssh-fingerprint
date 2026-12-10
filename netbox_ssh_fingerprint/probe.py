@@ -95,6 +95,8 @@ HOST_KEY_FAMILIES = {
     'ecdsa': ('ecdsa-sha2-nistp256', 'ecdsa-sha2-nistp384', 'ecdsa-sha2-nistp521'),
     'ssh-rsa': ('rsa-sha2-512', 'rsa-sha2-256', 'ssh-rsa'),
     'ssh-dss': ('ssh-dss',),
+    # Last, so the first connection does not depend on ML-DSA support in the cryptography library
+    'ssh-mldsa44-ed25519': ('ssh-mldsa44-ed25519',),
 }
 ALL_HOST_KEY_ALGORITHMS = tuple(a for algs in HOST_KEY_FAMILIES.values() for a in algs)
 
@@ -408,6 +410,8 @@ def fetch_one(address, port, timeout, host_key_algorithms):
         ).digest()
         try:
             sshsig.verify(host_key, signature, exchange_hash, algorithm)
+        except sshsig.UnsupportedSignature as e:
+            raise ProbeError(f'{algorithm} key not recorded, its signature cannot be checked: {e}')
         except sshsig.SignatureError as e:
             raise SignatureFailure(banner, offer, f'{SIGNATURE_INVALID} ({algorithm}: {e})')
         return banner, offer, host_key
