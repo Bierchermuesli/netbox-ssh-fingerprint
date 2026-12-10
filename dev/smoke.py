@@ -67,8 +67,8 @@ try:
         key = old.ssh_host_keys.get(key_type='ssh-ed25519')
         key, replaced = actions.approve(key, admin)
         check(key.status == 'active' and not replaced, 'approve activates the pending key')
-        HostKey.objects.filter(pk=key.pk).update(public_key=HostKey.objects.filter(
-            device=lab, key_type='ssh-ed25519').first().public_key, fingerprint_sha256='SHA256:stale')
+        other = HostKey.objects.filter(device=lab, key_type='ssh-ed25519').first()
+        HostKey.objects.filter(pk=key.pk).update(public_key=other.public_key, fingerprint_sha256=other.fingerprint_sha256)
         out = scan_host(old)[0]
         check(len(out.mismatched) == 1 and out.mismatched[0].key_type == 'ssh-ed25519',
               'changed host key is reported as mismatch')
@@ -100,6 +100,15 @@ try:
             check(False, 'invalid key is rejected')
         except ValidationError as e:
             check('public_key' in e.message_dict, 'invalid key is rejected')
+        swapped = HostKey.objects.filter(status='active').exclude(fingerprint_sha256=clone.fingerprint_sha256).first()
+        for field, value in (('public_key', clone.public_key), ('device', lab), ('endpoint', 'oob')):
+            setattr(swapped, field, value)
+            try:
+                swapped.full_clean()
+                check(False, f'active key: {field} cannot be changed')
+            except ValidationError:
+                check(True, f'active key: {field} cannot be changed')
+            swapped.refresh_from_db()
 
         # Pages
         c = Client()

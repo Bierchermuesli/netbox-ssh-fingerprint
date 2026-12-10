@@ -129,6 +129,7 @@ class HostKey(PrimaryModel):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._original_status = self.__dict__.get('status')
+        self._original_identity = self._identity()
 
     def __str__(self):
         return f'{self.host} {self.key_type}' + (' (OOB)' if self.endpoint == HostKeyEndpointChoices.OOB else '')
@@ -147,6 +148,12 @@ class HostKey(PrimaryModel):
 
     def get_status_color(self):
         return HostKeyStatusChoices.colors.get(self.status)
+
+    # What a key is: changing any of these would swap an approved key without a new approval
+    IDENTITY_FIELDS = ('fingerprint_sha256', 'device_id', 'virtual_machine_id', 'endpoint')
+
+    def _identity(self):
+        return {f: self.__dict__[f] for f in self.IDENTITY_FIELDS if f in self.__dict__}
 
     def host_filter(self):
         if self.device_id:
@@ -193,6 +200,13 @@ class HostKey(PrimaryModel):
         except InvalidKeyError as e:
             raise ValidationError({'public_key': str(e)})
 
+        if not self._state.adding:
+            current = self._identity()
+            changed = [f for f, v in self._original_identity.items() if current.get(f) != v]
+            if changed:
+                raise ValidationError(_('The key, its host and endpoint cannot be changed. Add the new key '
+                                        'instead; it needs approval to replace the active one.'))
+
         if self.status != HostKeyStatusChoices.ACTIVE:
             return
 
@@ -226,6 +240,7 @@ class HostKey(PrimaryModel):
         self.update_derived()
         super().save(*args, **kwargs)
         self._original_status = self.status
+        self._original_identity = self._identity()
 
 
 def _names():

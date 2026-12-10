@@ -46,6 +46,13 @@ class HostKeyForm(PrimaryModelForm):
             'description', 'owner', 'comments', 'tags',
         )
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance.pk:
+            # A different key or host is a new key that needs approval, see HostKey.clean()
+            for name in ('device', 'virtual_machine', 'endpoint', 'public_key'):
+                self.fields[name].disabled = True
+
 
 class HostKeyFilterForm(PrimaryModelFilterSetForm):
     model = HostKey

@@ -9,6 +9,7 @@ import os
 import secrets
 import socket
 import struct
+import time
 from dataclasses import dataclass, field
 
 from .keys import InvalidKeyError, PublicKey, parse_blob
@@ -105,6 +106,10 @@ CLIENT_MACS = (
 )
 
 
+# All connections of one probe (one per key family) together get at most this many timeouts
+PROBE_BUDGET = 3
+
+
 class ProbeError(Exception):
     pass
 
@@ -177,24 +182,52 @@ class _Reader:
 
 
 class _Connection:
+    """
+    One SSH connection with a deadline for all of it, so a server that trickles bytes cannot hold the
+    caller longer than the timeout.
+    """
     def __init__(self, address, port, timeout):
+        self.deadline = time.monotonic() + timeout
         self.sock = socket.create_connection((address, port), timeout=timeout)
-        self.sock.settimeout(timeout)
-        self.file = self.sock.makefile('rb')
+        self.buffer = b''
 
     def close(self):
         try:
-            self.file.close()
             self.sock.close()
         except OSError:
             pass
 
+    def _fill(self):
+        remaining = self.deadline - time.monotonic()
+        if remaining <= 0:
+            raise ProbeError('Timed out')
+        self.sock.settimeout(remaining)
+        try:
+            chunk = self.sock.recv(65536)
+        except TimeoutError:
+            raise ProbeError('Timed out')
+        if not chunk:
+            raise ProbeError('Connection closed by the server')
+        self.buffer += chunk
+
+    def _read(self, n):
+        while len(self.buffer) < n:
+            self._fill()
+        data, self.buffer = self.buffer[:n], self.buffer[n:]
+        return data
+
+    def _readline(self, limit):
+        while b'\n' not in self.buffer[:limit] and len(self.buffer) < limit:
+            self._fill()
+        end = self.buffer.find(b'\n', 0, limit)
+        end = limit if end < 0 else end + 1
+        line, self.buffer = self.buffer[:end], self.buffer[end:]
+        return line
+
     def banner(self):
         self.sock.sendall(CLIENT_BANNER)
         for _ in range(50):  # servers may send other lines before the version line
-            line = self.file.readline(256)
-            if not line:
-                raise ProbeError('Connection closed before the SSH banner')
+            line = self._readline(256)
             if line.startswith(b'SSH-'):
                 return line.decode('ascii', 'replace').strip()
         raise ProbeError('No SSH banner')
@@ -208,18 +241,13 @@ class _Connection:
 
     def recv(self):
         while True:
-            header = self.file.read(4)
-            if len(header) < 4:
-                raise ProbeError('Connection closed by the server')
-            length = struct.unpack('>I', header)[0]
+            length = struct.unpack('>I', self._read(4))[0]
             if length > 256 * 1024:
                 raise ProbeError('Packet too large')
-            data = self.file.read(length)
-            if len(data) < length:
-                raise ProbeError('Connection closed by the server')
+            data = self._read(length)
+            if length < 2 or data[0] > length - 2:
+                raise ProbeError('Malformed packet')
             payload = data[1:length - data[0]]
-            if not payload:
-                continue
             msg = payload[0]
             if msg in (MSG_IGNORE, MSG_DEBUG, MSG_UNIMPLEMENTED):
                 continue
@@ -296,6 +324,8 @@ def fetch_one(address, port, timeout, host_key_algorithms):
             if msg != MSG_KEX_REPLY:
                 raise ProbeError(f'Expected DH group, got message {msg}')
             p, g = reader.mpint(), reader.mpint()
+            if not (1024 <= p.bit_length() <= 8192 and p % 2 and 1 < g < p - 1):
+                raise ProbeError('Unusable DH group from the server')
             conn.send(bytes([MSG_GEX_INIT]) + _mpint(pow(g, secrets.randbits(256) | 1, p)))
             expected = MSG_GEX_REPLY
         else:
@@ -315,10 +345,11 @@ def probe(address, port=22, timeout=5):
     Errors are collected in the result; an unreachable host has no banner.
     """
     result = ProbeResult(address=str(address), port=int(port))
+    budget_end = time.monotonic() + PROBE_BUDGET * timeout
     try:
         banner, offer, blob = fetch_one(address, port, timeout, ALL_HOST_KEY_ALGORITHMS)
-    except (OSError, ProbeError) as e:
-        result.errors.append(str(e) or e.__class__.__name__)
+    except Exception as e:  # the server is untrusted input: any failure is a result, not a crash
+        result.errors.append(_describe(e))
         return result
     result.banner, result.offer = banner, offer
     blobs = [blob]
@@ -328,10 +359,14 @@ def probe(address, port=22, timeout=5):
         offered = [a for a in algorithms if a in offer.host_key_algorithms]
         if not offered or (first_type and _family(first_type) == family):
             continue
+        remaining = budget_end - time.monotonic()
+        if remaining <= 0:
+            result.errors.append(f'{family}: skipped, the probe took too long')
+            continue
         try:
-            blobs.append(fetch_one(address, port, timeout, offered)[2])
-        except (OSError, ProbeError) as e:
-            result.errors.append(f'{family}: {e}')
+            blobs.append(fetch_one(address, port, min(timeout, remaining), offered)[2])
+        except Exception as e:
+            result.errors.append(f'{family}: {_describe(e)}')
 
     for blob in blobs:
         try:
@@ -339,6 +374,12 @@ def probe(address, port=22, timeout=5):
         except InvalidKeyError as e:
             result.errors.append(f'Unusable host key: {e}')
     return result
+
+
+def _describe(error):
+    if isinstance(error, (OSError, ProbeError)):
+        return str(error) or error.__class__.__name__
+    return f'Unexpected reply ({error.__class__.__name__}: {error})'
 
 
 def _key_type(blob):
