@@ -424,6 +424,34 @@ try:
         check(denied(lambda: importer.apply_observed(plan, user=site_op)),
               'site user cannot record scan results for another site')
 
+        # Bulk fetch from a report list, and the scheduled rescan
+        from core.models import Job
+        from netbox_ssh_fingerprint import bulk
+        from netbox_ssh_fingerprint.jobs import BulkFetchJob, RescanJob
+        plugin_config = settings.PLUGINS_CONFIG['netbox_ssh_fingerprint']
+        plugin_config['scan_workers'] = 1  # threads would not see this transaction
+        r = c.post('/plugins/ssh-fingerprint/report/devices/unreachable/fetch/')
+        queued = Job.objects.filter(name__startswith='Fetch SSH host keys: Devices not reachable').first()
+        check(r.status_code == 302 and queued and r['Location'] == queued.get_absolute_url(),
+              f'report list: fetch these hosts queues a job ({r.status_code})')
+        r = c.get('/plugins/ssh-fingerprint/report/devices/unreachable/')
+        check('Fetch these hosts' in r.content.decode(), 'report list shows the fetch button')
+        labs = list(Device.objects.filter(name__startswith='lab-ssh-'))
+        job = BulkFetchJob.enqueue(user=admin, name='bulk test', targets=bulk.targets(labs), immediate=True)
+        job.refresh_from_db()
+        done = [e['message'] for e in job.log_entries if e['message'].startswith('Done:')]
+        check(job.status == 'completed' and done and f'hosts {len(labs)}' in done[0] and 'reachable 4' in done[0],
+              f'bulk fetch job scans the hosts ({job.status}: {done})')
+        hosts = bulk.rescan_hosts()
+        never = [h for h in hosts if h.last_scan is None]
+        check(hosts[:len(never)] == never and Device.objects.get(name='sw-stack-a2') not in hosts
+              and Device.objects.get(name='ap-thun-01') not in hosts,
+              f'rescan: never scanned first, stack members and out-of-scope hosts left out ({len(hosts)} hosts)')
+        job = RescanJob.enqueue(name='rescan test', interval=60, immediate=True)
+        job.refresh_from_db()
+        check(job.status == 'completed' and job.interval is None,
+              f'rescan switched off stops rescheduling itself ({job.status}, {job.interval})')
+
         raise Rollback
 except Rollback:
     pass

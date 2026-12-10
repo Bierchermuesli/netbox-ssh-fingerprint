@@ -419,7 +419,32 @@ class HostReportListView(generic.ObjectListView):
         title = reports.HOST_KINDS[self.kind]
         if request.GET.get('algorithm'):
             title += f': {request.GET["algorithm"]}'
-        return {'report_title': f'{self.model_label} {title}'}
+        return {'report_title': f'{self.model_label} {title}', 'can_fetch': actions.can_fetch(request.user)}
+
+
+class BulkFetchView(LoginRequiredMixin, View):
+    """
+    "Fetch these hosts" on a report list: queue one background job for the hosts the list shows,
+    with its filters, and go to the job.
+    """
+    def post(self, request, model, kind):
+        config = reports.host_list_config(model)
+        if config is None or kind not in reports.HOST_KINDS:
+            raise Http404
+        queryset = reports.host_kind_queryset(config['model'], kind, request.GET.get('algorithm'))
+        queryset = queryset.restrict(request.user, 'view')
+        hosts = list(config['filterset'](request.GET, queryset, request=request).qs)
+        back = f'{reverse("plugins:netbox_ssh_fingerprint:report_hosts", args=[model, kind])}?{request.GET.urlencode()}'
+        if not hosts:
+            messages.warning(request, 'No hosts to fetch.')
+            return redirect(back)
+        try:
+            job = actions.enqueue_bulk_fetch(hosts, request.user, f'{config["label"]} {reports.HOST_KINDS[kind]}')
+        except PermissionDenied as e:
+            messages.error(request, str(e))
+            return redirect(back)
+        messages.success(request, f'Fetching {len(hosts)} host(s) in the background.')
+        return redirect(job.get_absolute_url())
 
 
 class ReportView(LoginRequiredMixin, View):

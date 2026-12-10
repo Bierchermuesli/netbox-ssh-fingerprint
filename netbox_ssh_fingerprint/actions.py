@@ -5,7 +5,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 
 from .choices import HostKeyStatusChoices
-from .jobs import FetchHostKeysJob
+from .jobs import BulkFetchJob, FetchHostKeysJob
 from .models import APPROVE_PERMISSION, FETCH_PERMISSION, HostKey
 from .scan import scan_host
 
@@ -127,3 +127,9 @@ def enqueue_fetch(host, user):
     if not can_fetch(user):
         raise PermissionDenied('Fetching host keys requires the fetch permission.')
     return FetchHostKeysJob.enqueue_for(host, user)
+
+
+def enqueue_bulk_fetch(hosts, user, label):
+    if not can_fetch(user):
+        raise PermissionDenied('Fetching host keys requires the fetch permission.')
+    return BulkFetchJob.enqueue_for(hosts, user, label)

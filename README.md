@@ -59,6 +59,12 @@ Attacks:
   server has signed the key exchange with it, so a replayed public key (interception) is reported as
   `HOST KEY SIGNATURE INVALID` instead of a match. OpenSSH 9.8 and newer briefly block a source that
   opens many connections without logging in (`PerSourcePenalties`); one fetch uses up to five.
+- **Many hosts at once**: "Fetch these hosts" on the report lists (hosts without key, unreachable,
+  without PQ key exchange, with weak algorithms) queues one background job for the list with its
+  filters. With `rescan_interval_hours` set, a NetBox system job rescans all hosts in scope, those
+  scanned longest ago first, `scan_workers` at a time. It is scheduled when the rqworker starts, so
+  restart the worker after changing the interval. Unreachable hosts and new keys are totals in the job
+  log; mismatches, revoked keys and invalid signatures are listed per host.
 - **Hosts NetBox cannot reach**: an Ansible playbook or a pasted `ssh-keyscan` output reports keys
   from outside, compared the same way (see [Hosts NetBox cannot reach](#hosts-netbox-cannot-reach)).
 - **Legacy devices**: the fetcher speaks just enough SSH to read the host key. It also works with
@@ -150,6 +156,9 @@ SSH ports of the hosts.
 | `fetch_timeout` | `5` | Seconds per connection, from connect to host key. Fetching one endpoint takes at most three times this. |
 | `export_weak_keys` | `fallback` | Weak keys in the exports: `fallback` (only where nothing stronger exists), `all`, `none`. |
 | `sshfp_fingerprint_types` | `[2]` | SSHFP fingerprint types: `1` SHA-1, `2` SHA-256. |
+| `rescan_interval_hours` | `0` | Rescan all hosts in scope every so many hours; `0` = off. |
+| `rescan_user` | `''` | NetBox user the rescan's changes are logged under; empty = not in the changelog. |
+| `scan_workers` | `16` | Hosts scanned at the same time by the rescan and "Fetch these hosts". |
 | `auto_accept_statuses` | `['planned', 'staged']` | Host statuses whose first key of each type is accepted without approval. |
 
 ## Permissions
@@ -334,6 +343,5 @@ post-quantum, `ssh-rsa`) and `lab-ssh-7` (legacy).
 - Writing SSHFP records to `netbox-plugin-dns`, RFC 2136 or other appliances
 - Fetching through a jump host (SSH `direct-tcpip`) per site or VRF, for segments NetBox cannot reach
   directly
-- Scheduled scans of all hosts
 - CNAME aliases in `known_hosts`
 - SSH host certificates (`@cert-authority`)
