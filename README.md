@@ -227,6 +227,38 @@ How to use the file with OpenSSH, Ansible, Netmiko and Paramiko: [docs/clients.m
 - `POST /api/plugins/ssh-fingerprint/fetch/` with `{"object_type": "dcim.device", "object_id": 1}`:
   fetches right away and returns the result; add `"background": true` to queue a job instead
 - `GET /api/plugins/ssh-fingerprint/scans/?object_type=dcim.device&object_id=1`
+- `GET /api/plugins/ssh-fingerprint/metrics/`: Prometheus metrics, see [Metrics](#metrics)
+
+## Metrics
+
+`/api/plugins/ssh-fingerprint/metrics/` serves Prometheus metrics, computed from the database at scrape
+time and limited to what the token's user may view (`view_hostkey` needed). NetBox's own `/metrics` is
+not used: it has no authentication. Scrape it with a read-only token of a service user:
+
+```yaml
+- job_name: netbox-ssh-fingerprint
+  scrape_interval: 5m
+  metrics_path: /api/plugins/ssh-fingerprint/metrics/
+  authorization: {type: Token, credentials: <token>}
+  static_configs: [{targets: [netbox.example.com]}]
+```
+
+| Metric | |
+|---|---|
+| `netbox_ssh_host_keys{status,key_type,endpoint}` | host keys |
+| `netbox_ssh_host_keys_weak` | active DSA and RSA < 2048 keys |
+| `netbox_ssh_host_keys_mismatched` | pending keys that differ from the active key |
+| `netbox_ssh_host_keys_stale`, `…_never_seen` | active keys not seen for `stale_days`, or never |
+| `netbox_ssh_duplicate_keys` | keys on several hosts not marked as shared |
+| `netbox_ssh_hosts_without_key{model}` | hosts with an address but no active key |
+| `netbox_ssh_endpoints{reachable}` | scanned endpoints |
+| `netbox_ssh_endpoints_pq_ready`, `…_weak_algorithms` | reachable endpoints with PQ key exchange, with weak algorithms |
+| `netbox_ssh_endpoints_signature_invalid` | endpoints with an invalid host key signature at the last scan |
+| `netbox_ssh_endpoints_without_scan` | endpoints with an active key but no successful scan |
+| `netbox_ssh_rescan_last_completed_timestamp_seconds`, `…_duration_seconds`, `…_success`, `…_total{kind}` | the last scheduled rescan |
+
+An alert on `time() - netbox_ssh_rescan_last_completed_timestamp_seconds` catches a rescan that stopped
+running.
 
 ## Algorithm policy
 

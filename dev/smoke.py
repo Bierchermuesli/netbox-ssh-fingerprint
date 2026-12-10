@@ -447,10 +447,35 @@ try:
         check(hosts[:len(never)] == never and Device.objects.get(name='sw-stack-a2') not in hosts
               and Device.objects.get(name='ap-thun-01') not in hosts,
               f'rescan: never scanned first, stack members and out-of-scope hosts left out ({len(hosts)} hosts)')
-        job = RescanJob.enqueue(name='rescan test', interval=60, immediate=True)
+        job = RescanJob.enqueue(interval=60, immediate=True)
         job.refresh_from_db()
         check(job.status == 'completed' and job.interval is None,
               f'rescan switched off stops rescheduling itself ({job.status}, {job.interval})')
+
+        # Prometheus metrics, limited to what the token's user may view
+        def metric(body, name):
+            values = [float(line.rsplit(' ', 1)[1]) for line in body.splitlines()
+                      if line.startswith(f'netbox_ssh_{name}') and not line.startswith('#')]
+            return sum(values) if values else None
+
+        r = api.get('/api/plugins/ssh-fingerprint/metrics/')
+        body = r.content.decode()
+        total = HostKey.objects.count()
+        check(r.status_code == 200 and r['Content-Type'].startswith('text/plain')
+              and metric(body, 'host_keys{') == total and metric(body, 'host_keys_mismatched') is not None
+              and metric(body, 'endpoints_pq_ready') and metric(body, 'rescan_last_success') == 1,
+              f'metrics for the admin ({r.status_code}, {metric(body, "host_keys{")} of {total} keys)')
+        stoken = Token(user=site_op, version=1)
+        stoken.save()
+        body = Client(HTTP_AUTHORIZATION=f'Token {stoken.token}').get('/api/plugins/ssh-fingerprint/metrics/').content.decode()
+        visible = HostKey.objects.restrict(site_op, 'view').count()
+        check(metric(body, 'host_keys{') == visible < total,
+              f'metrics limited to the keys the user may view ({metric(body, "host_keys{")} of {total})')
+        nobody = User.objects.create_user('nobody', password='x')
+        ntoken = Token(user=nobody, version=1)
+        ntoken.save()
+        r = Client(HTTP_AUTHORIZATION=f'Token {ntoken.token}').get('/api/plugins/ssh-fingerprint/metrics/')
+        check(r.status_code == 403, f'metrics need the view permission ({r.status_code})')
 
         raise Rollback
 except Rollback:
