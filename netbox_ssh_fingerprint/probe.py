@@ -229,7 +229,10 @@ class _Connection:
         for _ in range(50):  # servers may send other lines before the version line
             line = self._readline(256)
             if line.startswith(b'SSH-'):
-                return line.decode('ascii', 'replace').strip()
+                banner = line.decode('ascii', 'replace').strip()
+                if banner.startswith('SSH-1.') and not banner.startswith('SSH-1.99-'):
+                    raise ProbeError(f'Server speaks only SSH protocol 1 ({banner})')
+                return banner
         raise ProbeError('No SSH banner')
 
     def send(self, payload):
