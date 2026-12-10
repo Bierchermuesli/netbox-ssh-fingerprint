@@ -136,8 +136,11 @@ class ImportKnownHostsView(APIView):
         result = {
             'counts': plan.counts,
             'unmatched': [{'line': n, 'hosts': p} for n, p in plan.unmatched],
-            'ambiguous': [{'line': n, 'hosts': p, 'matches': m} for n, p, m in plan.ambiguous],
-            'errors': [{'line': n, 'error': e} for n, e in plan.errors],
+            'ambiguous': [{'line': n, 'hosts': p, 'matches': m, 'by_pattern': {pat: hosts for pat, hosts in d}}
+                          for n, p, m, d in plan.ambiguous],
+            'resolved_by_ip': [{'line': i.entry.lineno, 'host': str(i.host), 'note': i.note}
+                               for i in plan.resolved_by_ip],
+            'errors': [{'line': n, 'text': t, 'error': e} for n, t, e in plan.errors],
         }
         if request.data.get('dry_run'):
             return Response(result)

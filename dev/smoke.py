@@ -286,6 +286,30 @@ try:
         check(r.status_code == 200 and r.json()['counts']['existing'] == 4 and not r.json()['created'],
               f'import is repeatable ({r.json().get("counts")})')
 
+        # A host recorded twice: the name points to the duplicate, the IP to the real one
+        Device.objects.create(name='cluster-dup', site=thun.site, role=thun.role, device_type=thun.device_type)
+        tricky = '\n'.join([
+            f'cluster-dup,{thun_ip} {fresh()}',
+            f'cluster-dup,sw-bern-01 {fresh()}',
+            'old-box,192.0.2.1 1024 65537 1257876253141684345375719157',
+        ])
+        r = api.post('/api/plugins/ssh-fingerprint/import-known-hosts/', {'data': tricky, 'dry_run': True},
+                     content_type='application/json')
+        res = r.json()
+        check(res['counts']['ambiguous'] == 1
+              and res['ambiguous'][0]['by_pattern'] == {'cluster-dup': ['cluster-dup'], 'sw-bern-01': ['sw-bern-01']},
+              f'two names for two hosts are ambiguous, listed per name ({res["ambiguous"]})')
+        check(len(res['resolved_by_ip']) == 1 and res['resolved_by_ip'][0]['host'] == 'sw-thun-01'
+              and 'cluster-dup' in res['resolved_by_ip'][0]['note'],
+              f'the IP decides over a name pointing to another host ({res["resolved_by_ip"]})')
+        check(len(res['errors']) == 1 and 'SSH protocol 1' in res['errors'][0]['error']
+              and res['errors'][0]['text'].startswith('old-box,192.0.2.1 1024'),
+              f'SSH-1 key line is explained ({res["errors"]})')
+        r = c.post('/plugins/ssh-fingerprint/host-keys/import-known-hosts/', {'data': tricky, '_preview': '1'})
+        body = r.content.decode()
+        check(r.status_code == 200 and 'Matches in NetBox' in body and 'decided by IP' in body,
+              'import preview shows matches per name and IP decisions')
+
         # Scan results from outside NetBox (ssh-keyscan output, Ansible playbook)
         from django.utils import timezone
         nokey = Device.objects.get(name='srv-nokey-02')
