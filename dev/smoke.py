@@ -133,6 +133,10 @@ try:
               'report lists mismatch, clones and hosts without key')
         check('ap-thun-01' not in body, 'report skips access points (out of scope)')
         check(body.count('<svg viewBox') == 3 and 'post-quantum' in body, 'report shows three charts')
+        check('no scan result' in body, 'report charts count endpoints without a scan result')
+        ssh1 = EndpointScan(banner='SSH-1.99-Cisco-1.25', kex=['diffie-hellman-group14-sha1'])
+        ssh1.update_assessment()
+        check(ssh1.weak_algorithms[0] == 'protocol:SSH-1', f'SSH-1 next to SSH-2 is weak ({ssh1.weak_algorithms})')
 
         # Report drill-down: NetBox lists with filters, pagination and export
         for url, present, absent in (

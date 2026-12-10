@@ -245,6 +245,10 @@ class HostKey(PrimaryModel):
         self._original_identity = self._identity()
 
 
+# In weak_algorithms: the server still offers SSH protocol 1
+SSH1_WEAK = 'protocol:SSH-1'
+
+
 def _names():
     return ArrayField(models.CharField(max_length=100), default=list, blank=True)
 
@@ -300,6 +304,8 @@ class EndpointScan(models.Model):
         result = assess(self.kex, self.host_key_algorithms, self.ciphers, self.macs)
         self.pq_ready = result.pq_ready
         self.weak_algorithms = result.weak_list
+        if self.banner.startswith('SSH-1.99-'):  # offers SSH protocol 1 next to 2
+            self.weak_algorithms.insert(0, SSH1_WEAK)
 
     @property
     def kex_display(self):

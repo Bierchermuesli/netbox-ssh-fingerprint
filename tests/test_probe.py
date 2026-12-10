@@ -84,3 +84,13 @@ def test_trickling_server_hits_the_deadline():
     result = probe.probe('127.0.0.1', serve(handler), 1)
     assert time.monotonic() - start < 2
     assert result.errors == ['Timed out']
+
+
+def test_ssh1_only_server():
+    def handler(conn):
+        conn.sendall(b'SSH-1.5-OldBox\r\n')
+        conn.recv(100)
+
+    result = probe.probe('127.0.0.1', serve(handler), 2)
+    assert not result.reachable
+    assert result.errors == ['Server speaks only SSH protocol 1 (SSH-1.5-OldBox)']

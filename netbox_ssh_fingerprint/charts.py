@@ -9,7 +9,7 @@ from django.utils.safestring import mark_safe
 # Tabler colors as used by NetBox
 COLORS = {
     'green': '#2fb344', 'blue': '#206bc4', 'cyan': '#17a2b8', 'purple': '#ae3ec9', 'yellow': '#f59f00',
-    'orange': '#f76707', 'red': '#d63939', 'gray': '#868e96',
+    'orange': '#f76707', 'red': '#d63939', 'gray': '#868e96', 'lightgray': '#ced4da',
 }
 CATEGORICAL = ('blue', 'cyan', 'purple', 'green', 'yellow', 'gray')
 
