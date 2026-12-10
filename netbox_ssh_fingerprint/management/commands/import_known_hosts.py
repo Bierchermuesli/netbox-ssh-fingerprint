@@ -33,8 +33,11 @@ class Command(BaseCommand):
                 self.stdout.write(f'{key:10} {count}')
             for lineno, patterns in plan.unmatched:
                 self.stdout.write(f'no host   line {lineno}: {", ".join(patterns)}')
-            for lineno, patterns, hosts in plan.ambiguous:
-                self.stdout.write(f'ambiguous line {lineno}: {", ".join(patterns)} -> {", ".join(hosts)}')
+            for lineno, patterns, hosts, detail in plan.ambiguous:
+                matches = '; '.join(f'{p} -> {", ".join(h) or "-"}' for p, h in detail)
+                self.stdout.write(f'ambiguous line {lineno}: {matches}')
+            for item in plan.resolved_by_ip:
+                self.stdout.write(f'by IP     line {item.entry.lineno}: {item.host} ({item.note})')
             for lineno, error in plan.errors:
                 self.stdout.write(f'error     line {lineno}: {error}')
             if not apply:

@@ -72,7 +72,9 @@ Attacks:
   unless explicitly included. Quick filters on the list: pending, mismatches, active, revoked; the menu
   has a *Pending approval* entry.
 - **known_hosts import** for the migration from an existing tool: each line is matched to a device or
-  VM by name, DNS name or IP. Lines without a host in NetBox are listed, not imported, and show the
+  VM by name, DNS name or IP. When the IP and a name point to different hosts (a host recorded twice),
+  the IP decides: ssh records the address it connected to. Lines that still match several hosts are
+  listed per name, not imported. Lines without a host in NetBox are listed, not imported, and show the
   gaps in the inventory; no placeholder hosts are created. The preview shows what will happen; keys
   already recorded are skipped, so the import can be repeated. Also via API and
   `manage.py import_known_hosts`.

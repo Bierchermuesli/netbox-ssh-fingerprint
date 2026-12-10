@@ -36,6 +36,7 @@ class Planned:
     host: object
     endpoint: str
     category: str  # new, mismatch, existing
+    note: str = ''  # e.g. a name of the line points to another host, the IP decided
 
 
 @dataclass
@@ -43,11 +44,15 @@ class Plan:
     mode: str = 'import'
     items: list = field(default_factory=list)
     unmatched: list = field(default_factory=list)     # (lineno, patterns)
-    ambiguous: list = field(default_factory=list)     # (lineno, patterns, [hosts])
+    ambiguous: list = field(default_factory=list)     # (lineno, patterns, [hosts], [(pattern, [hosts])])
     errors: list = field(default_factory=list)        # (lineno, message)
 
     def by_category(self, category):
         return [i for i in self.items if i.category == category]
+
+    @property
+    def resolved_by_ip(self):
+        return [i for i in self.items if i.note]
 
     @property
     def counts(self):
@@ -84,6 +89,11 @@ def parse_known_hosts(text):
         hosts, _, keypart = line.strip().partition(' ')
         if hosts.startswith('|1|'):
             errors.append((lineno, 'hashed host name cannot be matched; export the file without HashKnownHosts'))
+            continue
+        fields = keypart.split()
+        if len(fields) >= 3 and all(f.isdigit() for f in fields[:3]):
+            errors.append((lineno, f'SSH protocol 1 key (RSA {fields[0]} bit): SSH-1 is obsolete and not '
+                                   f'supported. If the host still offers it, it needs an SSH-2 host key.'))
             continue
         try:
             key = parse_public_key(keypart)
@@ -124,11 +134,18 @@ class HostIndex:
             self._add(ip.dns_name, host, endpoint)
 
     def lookup(self, pattern):
+        """
+        (hosts, is_ip): the (host, endpoint) pairs the pattern matches and whether it is an IP address.
+        """
         try:
-            pattern = canonical_ip(pattern)
+            return self.map.get(canonical_ip(pattern), set()), True
         except ValueError:
-            pattern = pattern.lower().rstrip('.')
-        return self.map.get(pattern, set())
+            return self.map.get(pattern.lower().rstrip('.'), set()), False
+
+
+def _label(target):
+    host, endpoint = target
+    return f'{host} (OOB)' if endpoint == HostKeyEndpointChoices.OOB else str(host)
 
 
 def _slot(host, endpoint):
@@ -150,18 +167,25 @@ def plan_import(text, user, mode='import'):
     seen = set()            # (slot, fingerprint) already planned
     active_types = set()    # (slot, key type) that will have an active key
     for entry in entries:
-        targets = set()
+        by_ip, by_name, detail = set(), set(), []
         for pattern in entry.patterns:
-            targets |= index.lookup(pattern)
+            found, is_ip = index.lookup(pattern)
+            (by_ip if is_ip else by_name).update(found)
+            detail.append((pattern, sorted(_label(t) for t in found)))
+        # ssh records the address it connected to, so an IP says where the key came from; names are
+        # aliases that may be out of date or point to a duplicate host
+        targets = by_ip or by_name
         if not targets:
             plan.unmatched.append((entry.lineno, entry.patterns))
             continue
         if len(targets) > 1:
-            plan.ambiguous.append((entry.lineno, entry.patterns, sorted(str(h) for h, _ in targets)))
+            plan.ambiguous.append((entry.lineno, entry.patterns, sorted({_label(t) for t in targets}), detail))
             continue
         if entry.revoked and not revoked_too:
             continue
         host, endpoint = next(iter(targets))
+        others = sorted({_label(t) for t in by_name - targets}) if by_ip else []
+        note = f'by IP; the name also points to {", ".join(others)}' if others else ''
         slot = _slot(host, endpoint)
         fp = entry.key.fingerprint_sha256
         if (slot, fp) in seen:
@@ -180,7 +204,7 @@ def plan_import(text, user, mode='import'):
             category = 'new'
             if not entry.revoked:
                 active_types.add((slot, entry.key.key_type))
-        plan.items.append(Planned(entry=entry, host=host, endpoint=endpoint, category=category))
+        plan.items.append(Planned(entry=entry, host=host, endpoint=endpoint, category=category, note=note))
     return plan
 
 

@@ -74,6 +74,7 @@
         <span class="badge text-bg-gray">{{ plan.counts.existing }} {% if mode == 'scan' %}{% trans "already recorded (confirmed)" %}{% else %}{% trans "already recorded" %}{% endif %}</span>
         <span class="badge text-bg-orange">{{ plan.counts.unmatched }} {% trans "no host in NetBox" %}</span>
         <span class="badge text-bg-orange">{{ plan.counts.ambiguous }} {% trans "ambiguous" %}</span>
+        {% with n=plan.resolved_by_ip|length %}{% if n %}<span class="badge text-bg-yellow">{{ n }} {% trans "decided by IP, a name points elsewhere" %}</span>{% endif %}{% endwith %}
         <span class="badge text-bg-red">{{ plan.counts.errors }} {% trans "unreadable" %}</span>
         {% if mode == 'scan' %}
           <p class="mt-2 mb-0">{% trans "Scan results: recorded keys get a new last seen date, new keys wait for approval (accepted right away while the host is planned or staged)." %}</p>
@@ -96,7 +97,8 @@
           {% for item in plan.items|slice:limit %}
             <tr>
               <td class="small text-muted">{{ item.entry.lineno }}</td>
-              <td><a href="{{ item.host.get_absolute_url }}">{{ item.host }}</a>{% if item.endpoint == 'oob' %} <span class="badge text-bg-blue">OOB</span>{% endif %}</td>
+              <td><a href="{{ item.host.get_absolute_url }}">{{ item.host }}</a>{% if item.endpoint == 'oob' %} <span class="badge text-bg-blue">OOB</span>{% endif %}
+                {% if item.note %}<div class="small text-warning">{{ item.note }}</div>{% endif %}</td>
               <td class="small">{{ item.entry.key.key_type }}{% if item.entry.revoked %} <span class="badge text-bg-red">revoked</span>{% endif %}</td>
               <td>
                 {% if item.category == 'new' %}<span class="badge text-bg-green">new</span>
@@ -125,9 +127,17 @@
       {% if plan.ambiguous %}
         <div class="card">
           <h2 class="card-header">{% trans "Ambiguous" %}</h2>
+          <div class="card-body small text-muted pb-0">{% trans "The line points to several hosts in NetBox, often a host recorded twice. Fix the data and import the file again; recorded keys are skipped." %}</div>
           <table class="table table-hover">
-            {% for lineno, patterns, hosts in plan.ambiguous|slice:limit %}
-              <tr><td class="small text-muted">{{ lineno }}</td><td class="font-monospace small">{{ patterns|join:", " }}</td><td class="small">{{ hosts|join:", " }}</td></tr>
+            <thead><tr><th>{% trans "Line" %}</th><th>{% trans "Host in the file" %}</th><th>{% trans "Matches in NetBox" %}</th></tr></thead>
+            {% for lineno, patterns, hosts, detail in plan.ambiguous|slice:limit %}
+              {% for pattern, matches in detail %}
+                <tr>
+                  <td class="small text-muted">{% if forloop.first %}{{ lineno }}{% endif %}</td>
+                  <td class="font-monospace small">{{ pattern }}</td>
+                  <td class="small">{{ matches|join:", "|default:"–" }}</td>
+                </tr>
+              {% endfor %}
             {% endfor %}
           </table>
         </div>
