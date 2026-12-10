@@ -56,6 +56,9 @@
         {% if scan.weak_algorithms %}
           <span class="badge text-bg-red" title="{{ scan.weak_algorithms|join:', ' }}">{{ scan.weak_algorithms|length }} weak algorithms</span>
         {% endif %}
+        {% if 'SIGNATURE INVALID' in scan.error %}
+          <div class="text-danger fw-bold">{{ scan.error }}</div>
+        {% endif %}
       {% else %}
         <span class="text-danger">{% trans "not reachable" %}</span>{% if scan.error %}: {{ scan.error|truncatechars:80 }}{% endif %}
       {% endif %}

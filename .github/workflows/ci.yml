@@ -13,7 +13,7 @@ jobs:
       - name: Lint
         run: uvx ruff check --select F,E9 --line-length 120 netbox_ssh_fingerprint tests tools dev
       - name: Unit tests and policy check against the pinned ssh-audit
-        run: uvx --with ssh-audit==3.9.0 pytest -q tests
+        run: uvx --with ssh-audit==3.9.0 --with cryptography pytest -q tests
 
   smoke:
     runs-on: ubuntu-latest

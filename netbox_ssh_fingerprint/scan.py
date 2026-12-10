@@ -15,7 +15,7 @@ from .choices import HostKeyEndpointChoices, HostKeySourceChoices, HostKeyStatus
 from .exports import ssh_ports
 from .keys import canonical_ip
 from .models import FETCH_PERMISSION, EndpointScan, HostKey
-from .probe import probe
+from .probe import SIGNATURE_INVALID, probe
 
 
 @dataclass
@@ -173,7 +173,7 @@ def _log(logger, host, out):
     for key in out.revoked_seen:
         logger.error(f'{label}: host presents the REVOKED {key.key_type} key {key.fingerprint_sha256}')
     if out.error:
-        logger.warning(f'{label}: {out.error}')
+        (logger.error if SIGNATURE_INVALID in out.error else logger.warning)(f'{label}: {out.error}')
 
 
 def summary(host, out):
@@ -184,6 +184,8 @@ def summary(host, out):
     label = f'{host} {where} ({out.address})'
     if not out.reachable:
         return 'error', f'{label}: not reachable. {out.error}'
+    if SIGNATURE_INVALID in out.error:
+        return 'error', f'{label}: {out.error}'
     if out.revoked_seen:
         return 'error', f'{label}: presents a REVOKED key ({", ".join(k.key_type for k in out.revoked_seen)})'
     if out.mismatched:

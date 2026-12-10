@@ -55,7 +55,10 @@ Attacks:
 - **Fetch & verify** button on device and VM pages (`fetch` permission). Connects to the host right
   away, reads its keys and compares them; the result shows on the host page. New keys wait for
   approval; a key that differs from the active one is a mismatch. Changes land in the NetBox changelog
-  under the user. The API can do the same, or queue a background job.
+  under the user. The API can do the same, or queue a background job. Each key counts only once the
+  server has signed the key exchange with it, so a replayed public key (interception) is reported as
+  `HOST KEY SIGNATURE INVALID` instead of a match. OpenSSH 9.8 and newer briefly block a source that
+  opens many connections without logging in (`PerSourcePenalties`); one fetch uses up to five.
 - **Hosts NetBox cannot reach**: an Ansible playbook or a pasted `ssh-keyscan` output reports keys
   from outside, compared the same way (see [Hosts NetBox cannot reach](#hosts-netbox-cannot-reach)).
 - **Legacy devices**: the fetcher speaks just enough SSH to read the host key. It also works with
