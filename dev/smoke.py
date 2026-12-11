@@ -433,6 +433,26 @@ try:
         check('Host status' in r.content.decode() and r2.status_code == 200 and rows == offline > 0,
               f'key list: host status column and filter ({rows} rows, {offline} keys of offline devices)')
 
+        # Post-quantum host key (ssh-mldsa44-ed25519, OpenSSH 10.6+)
+        from netbox_ssh_fingerprint.probe import probe
+        from netbox_ssh_fingerprint.scan import record_keys
+        pq = probe('192.168.250.14', 22, 5)
+        pq_types = sorted(k.key_type for k in pq.keys)
+        check('ssh-mldsa44-ed25519' in pq_types and not pq.errors,
+              f'probe reads and verifies the ML-DSA hybrid key ({pq.banner}: {pq_types} {pq.errors})')
+        pq_host = Device.objects.create(name='pq-host', site=lab.site, role=lab.role, device_type=lab.device_type)
+        record_keys(pq_host, 'host', pq.keys)
+        mldsa_key = pq_host.ssh_host_keys.get(key_type='ssh-mldsa44-ed25519')
+        actions.approve(mldsa_key, admin)
+        actions.approve(pq_host.ssh_host_keys.get(key_type='ssh-ed25519'), admin)
+        kh = c.get(f'/plugins/ssh-fingerprint/known-hosts/?device_id={pq_host.pk}').content.decode()
+        zone = c.get(f'/plugins/ssh-fingerprint/sshfp/?device_id={pq_host.pk}').content.decode()
+        check(f'pq-host ssh-mldsa44-ed25519 {mldsa_key.public_key}' in kh and 'SSHFP 4 2' in zone
+              and len(zone.splitlines()) == 1,
+              f'ML-DSA key in known_hosts, not in SSHFP (no number assigned) ({len(zone.splitlines())} SSHFP)')
+        r = c.get('/plugins/ssh-fingerprint/report/')
+        check(r.status_code == 200 and 'ML-DSA-44 + Ed25519' in r.content.decode(), 'report counts ML-DSA keys')
+
         # Bulk fetch from a report list, and the scheduled rescan
         from core.models import Job
         from netbox_ssh_fingerprint import bulk
@@ -465,10 +485,35 @@ try:
         check(hosts[:len(never)] == never and Device.objects.get(name='sw-stack-a2') not in hosts
               and Device.objects.get(name='ap-thun-01') not in hosts,
               f'rescan: never scanned first, stack members and out-of-scope hosts left out ({len(hosts)} hosts)')
-        job = RescanJob.enqueue(name='rescan test', interval=60, immediate=True)
+        job = RescanJob.enqueue(interval=60, immediate=True)
         job.refresh_from_db()
         check(job.status == 'completed' and job.interval is None,
               f'rescan switched off stops rescheduling itself ({job.status}, {job.interval})')
+
+        # Prometheus metrics, limited to what the token's user may view
+        def metric(body, name):
+            values = [float(line.rsplit(' ', 1)[1]) for line in body.splitlines()
+                      if line.startswith(f'netbox_ssh_{name}') and not line.startswith('#')]
+            return sum(values) if values else None
+
+        r = api.get('/api/plugins/ssh-fingerprint/metrics/')
+        body = r.content.decode()
+        total = HostKey.objects.count()
+        check(r.status_code == 200 and r['Content-Type'].startswith('text/plain')
+              and metric(body, 'host_keys{') == total and metric(body, 'host_keys_mismatched') is not None
+              and metric(body, 'endpoints_pq_ready') and metric(body, 'rescan_last_success') == 1,
+              f'metrics for the admin ({r.status_code}, {metric(body, "host_keys{")} of {total} keys)')
+        stoken = Token(user=site_op, version=1)
+        stoken.save()
+        body = Client(HTTP_AUTHORIZATION=f'Token {stoken.token}').get('/api/plugins/ssh-fingerprint/metrics/').content.decode()
+        visible = HostKey.objects.restrict(site_op, 'view').count()
+        check(metric(body, 'host_keys{') == visible < total,
+              f'metrics limited to the keys the user may view ({metric(body, "host_keys{")} of {total})')
+        nobody = User.objects.create_user('nobody', password='x')
+        ntoken = Token(user=nobody, version=1)
+        ntoken.save()
+        r = Client(HTTP_AUTHORIZATION=f'Token {ntoken.token}').get('/api/plugins/ssh-fingerprint/metrics/')
+        check(r.status_code == 403, f'metrics need the view permission ({r.status_code})')
 
         raise Rollback
 except Rollback:

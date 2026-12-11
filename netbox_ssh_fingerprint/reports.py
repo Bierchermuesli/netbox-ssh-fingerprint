@@ -190,6 +190,10 @@ def _software(banner):
     return soft.replace('_', ' ')
 
 
+TYPE_LABELS = {'ssh-mldsa44-ed25519': 'ML-DSA-44 + Ed25519 (post-quantum)', 'ssh-ed25519': 'Ed25519',
+               'ssh-ed448': 'Ed448', 'ssh-rsa': 'RSA'}
+
+
 def charts(user):
     """
     Data for the donut charts: active key types, best key exchange offered, SSH software.
@@ -205,9 +209,9 @@ def charts(user):
         elif key_type.startswith('ecdsa-'):
             types['ECDSA'] += 1
         else:
-            types[{'ssh-ed25519': 'Ed25519', 'ssh-ed448': 'Ed448', 'ssh-rsa': 'RSA'}[key_type]] += 1
-    type_colors = {'Ed25519': 'green', 'Ed448': 'cyan', 'ECDSA': 'blue', 'RSA': 'purple',
-                   'weak (DSA, RSA < 2048)': 'red'}
+            types[TYPE_LABELS.get(key_type, key_type)] += 1
+    type_colors = {'ML-DSA-44 + Ed25519 (post-quantum)': 'teal', 'Ed25519': 'green', 'Ed448': 'cyan',
+                   'ECDSA': 'blue', 'RSA': 'purple', 'weak (DSA, RSA < 2048)': 'red'}
 
     device_ids = Device.objects.restrict(user, 'view').values('pk')
     vm_ids = VirtualMachine.objects.restrict(user, 'view').values('pk')

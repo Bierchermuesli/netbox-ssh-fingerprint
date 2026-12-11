@@ -74,8 +74,12 @@ Attacks:
   rated with the algorithm database of ssh-audit (see [Algorithm policy](#algorithm-policy)).
 - **Post-quantum readiness**: whether a host offers `mlkem768x25519-sha256` or
   `sntrup761x25519-sha512`. Without it, recorded sessions can be decrypted once large quantum
-  computers exist (store now, decrypt later). OpenSSH has no post-quantum host key signatures yet, so
-  this is about the key exchange only.
+  computers exist (store now, decrypt later). This is about the key exchange: a host key is only
+  needed at connection time, so a later quantum computer cannot reuse a broken one on a recorded session.
+- **Post-quantum host keys**: `ssh-mldsa44-ed25519` (ML-DSA-44 plus Ed25519, OpenSSH 10.6 and newer
+  generate it by default) is fetched, verified, imported and exported to `known_hosts`, and counted in
+  the report. It has no SSHFP algorithm number yet (draft-ietf-sshm-composite-sigs), so the SSHFP export
+  leaves it out. Verifying it needs `cryptography` 47 or newer, which NetBox 4.6 and 4.7 ship.
 - **Hardware replaced / re-installed**: revokes the active keys of a host and fetches the new ones.
 - **Bulk approve** from the key list. Keys that would replace an active key (mismatches) are left out
   unless explicitly included. Quick filters on the list: pending, mismatches, active, revoked; the menu
@@ -227,6 +231,38 @@ How to use the file with OpenSSH, Ansible, Netmiko and Paramiko: [docs/clients.m
 - `POST /api/plugins/ssh-fingerprint/fetch/` with `{"object_type": "dcim.device", "object_id": 1}`:
   fetches right away and returns the result; add `"background": true` to queue a job instead
 - `GET /api/plugins/ssh-fingerprint/scans/?object_type=dcim.device&object_id=1`
+- `GET /api/plugins/ssh-fingerprint/metrics/`: Prometheus metrics, see [Metrics](#metrics)
+
+## Metrics
+
+`/api/plugins/ssh-fingerprint/metrics/` serves Prometheus metrics, computed from the database at scrape
+time and limited to what the token's user may view (`view_hostkey` needed). NetBox's own `/metrics` is
+not used: it has no authentication. Scrape it with a read-only token of a service user:
+
+```yaml
+- job_name: netbox-ssh-fingerprint
+  scrape_interval: 5m
+  metrics_path: /api/plugins/ssh-fingerprint/metrics/
+  authorization: {type: Token, credentials: <token>}
+  static_configs: [{targets: [netbox.example.com]}]
+```
+
+| Metric | |
+|---|---|
+| `netbox_ssh_host_keys{status,key_type,endpoint}` | host keys |
+| `netbox_ssh_host_keys_weak` | active DSA and RSA < 2048 keys |
+| `netbox_ssh_host_keys_mismatched` | pending keys that differ from the active key |
+| `netbox_ssh_host_keys_stale`, `…_never_seen` | active keys not seen for `stale_days`, or never |
+| `netbox_ssh_duplicate_keys` | keys on several hosts not marked as shared |
+| `netbox_ssh_hosts_without_key{model}` | hosts with an address but no active key |
+| `netbox_ssh_endpoints{reachable}` | scanned endpoints |
+| `netbox_ssh_endpoints_pq_ready`, `…_weak_algorithms` | reachable endpoints with PQ key exchange, with weak algorithms |
+| `netbox_ssh_endpoints_signature_invalid` | endpoints with an invalid host key signature at the last scan |
+| `netbox_ssh_endpoints_without_scan` | endpoints with an active key but no successful scan |
+| `netbox_ssh_rescan_last_completed_timestamp_seconds`, `…_duration_seconds`, `…_success`, `…_total{kind}` | the last scheduled rescan |
+
+An alert on `time() - netbox_ssh_rescan_last_completed_timestamp_seconds` catches a rescan that stopped
+running.
 
 ## Algorithm policy
 
@@ -322,7 +358,8 @@ OpenSSH trusts SSHFP records automatically (`VerifyHostKeyDNS yes`) only when th
 validated: the resolver sets the AD bit and the client trusts it (`options trust-ad` in
 `resolv.conf`). Without DNSSEC, ssh shows "Matching host key fingerprint found in DNS" but still asks.
 Internal zones can be signed internally with the trust anchor configured on the internal resolvers;
-no public DNSSEC chain is needed. Until then, `known_hosts` does the work.
+no public DNSSEC chain is needed. Until then, `known_hosts` does the work. Keys without an SSHFP
+algorithm number (`ssh-mldsa44-ed25519`) are left out of the SSHFP export.
 
 ## Development
 
@@ -336,7 +373,8 @@ uvx --with ssh-audit pytest tests   # unit tests and policy check, no NetBox nee
 The demo seeds about 60 hosts in the documentation ranges (`192.0.2.0/24`, `198.51.100.0/24`,
 `203.0.113.0/24`, `2001:db8::/32`) with every report case, and four SSH containers of different
 OpenSSH generations to fetch from: `lab-ssh-10` (ML-KEM), `lab-ssh-9` (sntrup761), `lab-ssh-8` (no
-post-quantum, `ssh-rsa`) and `lab-ssh-7` (legacy).
+post-quantum, `ssh-rsa`) and `lab-ssh-7` (legacy). A fifth container, `ssh-pq` (Alpine edge,
+`192.168.250.14`), has an `ssh-mldsa44-ed25519` host key; the smoke test fetches it directly.
 
 ## Not yet
 
