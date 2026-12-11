@@ -101,7 +101,8 @@ Attacks:
 - **SSHFP export** as a zone file snippet.
 - **Report**: charts of key types, best key exchange offered and SSH software; hosts without key,
   stale keys, mismatches, weak keys (DSA, RSA below 2048 bits), duplicates (intended for HA pairs when
-  marked as shared, otherwise usually a cloned VM image), post-quantum readiness, weak algorithms,
+  marked as shared, otherwise usually a cloned VM image; `?duplicate=true` and the key page show the
+  ones not marked as shared everywhere), post-quantum readiness, weak algorithms,
   unreachable hosts. Each section links to the full list: the key list with a filter, or the regular
   NetBox device and VM tables with all their filters, pagination and CSV export.
 - **REST API** for everything, including approve, revoke, fetch and the exports.

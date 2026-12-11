@@ -136,7 +136,7 @@ def duplicates(user):
         keys = list(qs.filter(fingerprint_sha256=group['fingerprint_sha256']).select_related(
             'device', 'virtual_machine'))
         rows.append({**group, 'intended': group['unshared'] == 0, 'keys': keys})
-    return groups.count(), rows
+    return groups.filter(unshared__gt=0).count(), rows
 
 
 def _host_counts(user, kind, algorithm=None):

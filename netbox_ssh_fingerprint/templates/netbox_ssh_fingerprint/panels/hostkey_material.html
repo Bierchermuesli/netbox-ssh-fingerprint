@@ -3,6 +3,26 @@
 
 {% block panel_content %}
   <div class="card-body">
+    {% if same_key %}
+      <div class="alert {% if same_key.unintended %}alert-warning{% else %}alert-info{% endif %}">
+        {% if same_key.unintended %}
+          {% trans "The same key is on other hosts. Mark it as shared on all of them if this is intended (HA pair, VIP), otherwise this is likely a cloned image." %}
+        {% else %}
+          {% trans "Shared key, also on:" %}
+        {% endif %}
+        <ul class="mb-0 mt-1">
+          {% for key in same_key.keys %}
+            <li>
+              <a href="{{ key.host.get_absolute_url }}">{{ key.host }}</a>
+              {% if key.endpoint == 'oob' %}<span class="badge text-bg-blue">OOB</span>{% endif %}
+              {% include 'netbox_ssh_fingerprint/inc/key_status.html' %}
+              {% if key.shared %}<span class="badge text-bg-gray">shared</span>{% endif %}
+              <a href="{{ key.get_absolute_url }}" class="small">{% trans "key" %}</a>
+            </li>
+          {% endfor %}
+        </ul>
+      </div>
+    {% endif %}
     <div class="mb-1 text-muted small">{% trans "Public key" %}</div>
     <pre class="text-break" style="white-space: pre-wrap">{{ object.key_type }} {{ object.public_key }}</pre>
     {% if known_hosts %}
