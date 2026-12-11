@@ -13,7 +13,7 @@ from users.models import ObjectPermission, Token
 from core.models import ObjectType
 from virtualization.models import VirtualMachine
 
-from netbox_ssh_fingerprint import actions, importer
+from netbox_ssh_fingerprint import actions, importer, reports
 from netbox_ssh_fingerprint.models import WEAK_Q, EndpointScan, HostKey
 from netbox_ssh_fingerprint.scan import scan_host
 
@@ -424,6 +424,15 @@ try:
         check(denied(lambda: importer.apply_observed(plan, user=site_op)),
               'site user cannot record scan results for another site')
 
+        # Host status column and filter on the key list
+        r = c.get('/plugins/ssh-fingerprint/host-keys/')
+        Device.objects.filter(pk=HostKey.objects.filter(device__isnull=False).first().device_id).update(status='offline')
+        offline = HostKey.objects.filter(device__status='offline').count()
+        r2 = c.get('/plugins/ssh-fingerprint/host-keys/?host_status=offline&per_page=500')
+        rows = r2.content.decode().count('name="pk"')
+        check('Host status' in r.content.decode() and r2.status_code == 200 and rows == offline > 0,
+              f'key list: host status column and filter ({rows} rows, {offline} keys of offline devices)')
+
         # Post-quantum host key (ssh-mldsa44-ed25519, OpenSSH 10.6+)
         from netbox_ssh_fingerprint.probe import probe
         from netbox_ssh_fingerprint.scan import record_keys
@@ -455,7 +464,16 @@ try:
         check(r.status_code == 302 and queued and r['Location'] == queued.get_absolute_url(),
               f'report list: fetch these hosts queues a job ({r.status_code})')
         r = c.get('/plugins/ssh-fingerprint/report/devices/unreachable/')
-        check('Fetch these hosts' in r.content.decode(), 'report list shows the fetch button')
+        body = r.content.decode()
+        check('Fetch these hosts' in body and 'Fetch selected' in body and 'name="pk"' in body,
+              'report list shows the fetch buttons and row checkboxes')
+        from django.contrib.messages import get_messages
+        unreachable = reports.host_kind_queryset(Device, 'unreachable', None)
+        picked = list(unreachable.values_list('pk', flat=True)[:2])
+        r = c.post('/plugins/ssh-fingerprint/report/devices/unreachable/fetch/', {'pk': picked})
+        sent = [str(m) for m in get_messages(r.wsgi_request)]
+        check(r.status_code == 302 and any(f'Fetching {len(picked)} host' in m for m in sent),
+              f'fetch selected queues only the checked hosts ({sent})')
         labs = list(Device.objects.filter(name__startswith='lab-ssh-'))
         job = BulkFetchJob.enqueue(user=admin, name='bulk test', targets=bulk.targets(labs), immediate=True)
         job.refresh_from_db()

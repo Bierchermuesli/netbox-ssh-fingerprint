@@ -1,18 +1,23 @@
 {% extends 'generic/object_list.html' %}
+{% load buttons %}
 {% load i18n %}
 
 {% block title %}{{ report_title }}{% endblock %}
 
-{% block extra_controls %}
-  {% if can_fetch %}
-    <form method="post" action="{% url 'plugins:netbox_ssh_fingerprint:report_hosts_fetch' model=request.resolver_match.kwargs.model kind=request.resolver_match.kwargs.kind %}?{{ request.GET.urlencode }}" class="d-inline">
-      {% csrf_token %}
-      <button type="submit" class="btn btn-primary" title="{% trans 'Fetch and verify the keys of all hosts in this list (with its filters) in a background job' %}">
-        <i class="mdi mdi-key-chain"></i> {% trans "Fetch these hosts" %}
-      </button>
-    </form>
-  {% endif %}
-  <a href="{% url 'plugins:netbox_ssh_fingerprint:report' %}" class="btn btn-outline-secondary">
-    <i class="mdi mdi-arrow-left"></i> {% trans "Report" %}
-  </a>
-{% endblock %}
+{# Without the device/VM list buttons of other plugins: they act on the whole list, not on this report #}
+{% block controls %}
+  <div class="btn-list">
+    {% if can_fetch %}
+      <form method="post" action="{% url 'plugins:netbox_ssh_fingerprint:report_hosts_fetch' model=request.resolver_match.kwargs.model kind=request.resolver_match.kwargs.kind %}?{{ request.GET.urlencode }}" class="d-inline">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-primary" title="{% trans 'Fetch and verify the keys of all hosts in this list (with its filters) in a background job' %}">
+          <i class="mdi mdi-key-chain"></i> {% trans "Fetch these hosts" %}
+        </button>
+      </form>
+    {% endif %}
+    <a href="{% url 'plugins:netbox_ssh_fingerprint:report' %}" class="btn btn-outline-secondary">
+      <i class="mdi mdi-arrow-left"></i> {% trans "Report" %}
+    </a>
+    {% action_buttons actions model %}
+  </div>
+{% endblock controls %}

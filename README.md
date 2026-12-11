@@ -61,7 +61,7 @@ Attacks:
   opens many connections without logging in (`PerSourcePenalties`); one fetch uses up to five.
 - **Many hosts at once**: "Fetch these hosts" on the report lists (hosts without key, unreachable,
   without PQ key exchange, with weak algorithms) queues one background job for the list with its
-  filters. With `rescan_interval_hours` set, a NetBox system job rescans all hosts in scope, those
+  filters; "Fetch selected" only the checked rows. With `rescan_interval_hours` set, a NetBox system job rescans all hosts in scope, those
   scanned longest ago first, `scan_workers` at a time. It is scheduled when the rqworker starts, so
   restart the worker after changing the interval. Unreachable hosts and new keys are totals in the job
   log; mismatches, revoked keys and invalid signatures are listed per host.
