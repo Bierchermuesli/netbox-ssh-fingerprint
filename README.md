@@ -63,7 +63,9 @@ Attacks:
   without PQ key exchange, with weak algorithms) queues one background job for the list with its
   filters; "Fetch selected" only the checked rows. With `rescan_interval_hours` set, a NetBox system job rescans all hosts in scope, those
   scanned longest ago first, `scan_workers` at a time. It is scheduled when the rqworker starts, so
-  restart the worker after changing the interval. Unreachable hosts and new keys are totals in the job
+  restart the worker after changing the interval. **Scan runs** (menu) shows the schedule, the next and last rescan and
+  the latest rescans and bulk fetches with their totals (unreachable, new keys, mismatches, invalid
+  signatures); the hosts are in each job's log. Unreachable hosts and new keys are totals in the job
   log; mismatches, revoked keys and invalid signatures are listed per host.
 - **Hosts NetBox cannot reach**: an Ansible playbook or a pasted `ssh-keyscan` output reports keys
   from outside, compared the same way (see [Hosts NetBox cannot reach](#hosts-netbox-cannot-reach)).

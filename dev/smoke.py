@@ -579,6 +579,10 @@ try:
         job.refresh_from_db()
         check(job.status == 'completed' and job.interval is None,
               f'rescan switched off stops rescheduling itself ({job.status}, {job.interval})')
+        r = c.get('/plugins/ssh-fingerprint/scan-runs/')
+        body = r.content.decode()
+        check(r.status_code == 200 and 'Fetch SSH host keys: Devices' in body and 'Rescan SSH host keys' in body and 'Scheduled rescan' in body,
+              f'scan runs page lists the rescan and bulk fetch with totals ({r.status_code})')
 
         # Prometheus metrics, limited to what the token's user may view
         def metric(body, name):

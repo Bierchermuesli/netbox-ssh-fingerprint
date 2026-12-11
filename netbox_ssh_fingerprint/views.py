@@ -567,3 +567,39 @@ def metrics_view(request):
     except ImportError:
         return HttpResponse('prometheus_client is not installed', status=501, content_type='text/plain')
     return HttpResponse(content, content_type=content_type)
+
+
+class ScanRunsView(LoginRequiredMixin, View):
+    """
+    The scheduled rescan (interval, next and last run) and the latest rescans and bulk fetches with
+    their totals; the log of each run is on its NetBox job page.
+    """
+    def get(self, request):
+        from core.choices import JobStatusChoices
+        from core.models import Job
+        from django.db.models import Q
+        from django.db.models.fields.json import KeyTransform
+        from netbox.plugins import get_plugin_config
+        from .jobs import RescanJob
+
+        if not request.user.has_perm('netbox_ssh_fingerprint.view_hostkey'):
+            raise PermissionDenied
+        rescan = RescanJob.Meta.name
+        runs_q = (Q(name__startswith=rescan) | Q(name__startswith='Fetch SSH host keys:')
+                  | Q(name='Fetch SSH host keys (bulk)'))
+        keys = ('hosts', 'reachable', 'unreachable', 'new_active', 'new_pending', 'mismatched',
+                'signature_invalid', 'revoked_seen', 'failed')
+        runs = list(Job.objects.filter(runs_q).defer('log_entries', 'data').annotate(
+            **{f't_{k}': KeyTransform(k, 'data') for k in keys}).select_related('user').order_by('-created')[:50])
+        for job in runs:
+            job.totals = {k: getattr(job, f't_{k}') for k in keys}
+        rescans = Job.objects.filter(name=rescan)
+        return render(request, 'netbox_ssh_fingerprint/scan_runs.html', {
+            'interval_hours': get_plugin_config('netbox_ssh_fingerprint', 'rescan_interval_hours'),
+            'rescan_user': get_plugin_config('netbox_ssh_fingerprint', 'rescan_user'),
+            'scan_workers': get_plugin_config('netbox_ssh_fingerprint', 'scan_workers'),
+            'next_run': rescans.filter(status__in=JobStatusChoices.ENQUEUED_STATE_CHOICES)
+                               .order_by('scheduled').first(),
+            'last_run': next((j for j in runs if j.name == rescan and j.completed), None),
+            'runs': runs,
+        })
