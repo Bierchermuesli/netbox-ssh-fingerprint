@@ -8,15 +8,13 @@ from datetime import timedelta
 from django.db.models import Count, Exists, OuterRef, Q
 from django.utils import timezone
 
-from dcim.models import Device
 from netbox.plugins import get_plugin_config
-from virtualization.models import VirtualMachine
 
 from .choices import HostKeyStatusChoices
 from .filtersets import HostKeyFilterSet
 from .models import WEAK_Q, EndpointScan, HostKey
 from .probe import SIGNATURE_INVALID
-from .reports import hosts_without_key
+from .reports import hosts_without_key, scans_in_scope
 
 PREFIX = 'netbox_ssh'
 RESCAN_JOB = 'Rescan SSH host keys'
@@ -54,9 +52,7 @@ def collect(user):
     gauge('hosts_without_key', 'Hosts in scope with an address but no active host key', ('model',),
           [((str(name),), count) for name, count, _ in hosts_without_key(user)])
 
-    devices = Device.objects.restrict(user, 'view').values('pk')
-    vms = VirtualMachine.objects.restrict(user, 'view').values('pk')
-    scans = EndpointScan.objects.filter(Q(device__in=devices) | Q(virtual_machine__in=vms))
+    scans = scans_in_scope(user)
     reachable = scans.filter(reachable=True)
     gauge('endpoints', 'Scanned SSH endpoints by reachability', ('reachable',),
           [(('true',), reachable.count()), (('false',), scans.filter(reachable=False).count())])

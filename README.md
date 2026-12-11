@@ -136,7 +136,8 @@ pip install git+https://github.com/Bierchermuesli/netbox-ssh-fingerprint.git
 PLUGINS = ['netbox_ssh_fingerprint']
 PLUGINS_CONFIG = {
     'netbox_ssh_fingerprint': {
-        'device_roles': ['router', 'switch', 'firewall', 'server'],
+        'device_roles_include': ['router', 'switch', 'firewall', 'server'],
+        'platforms_exclude': ['windows'],
     },
 }
 ```
@@ -152,8 +153,10 @@ SSH ports of the hosts.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `device_roles` | `[]` | Device role slugs that run SSH: card, report and scans. Empty means all. Hosts with keys always show their card. |
-| `vm_roles` | `[]` | The same for virtual machines. |
+| `device_roles_include` | `[]` | Device role slugs that run SSH: card, report and scans. Empty means all. Hosts with keys always show their card. |
+| `device_roles_exclude` | `[]` | Device role slugs left out, e.g. `['access-point']` to take everything else. |
+| `vm_roles_include`, `vm_roles_exclude` | `[]` | The same for virtual machines. |
+| `platforms_include`, `platforms_exclude` | `[]` | Platform slugs, for devices and VMs, e.g. exclude `['windows']`. |
 | `domain_suffixes` | `[]` | Extra name variants in `known_hosts`: `sw-01` plus `sw-01.<suffix>`. DNS names of the primary IPs are always included. |
 | `known_hosts_include` | `both` | Default for `include`: `names`, `ips` or `both`. |
 | `ssh_service_name` | `ssh` | A NetBox service with this name sets a non-standard SSH port. |
@@ -165,6 +168,12 @@ SSH ports of the hosts.
 | `rescan_user` | `''` | NetBox user the rescan's changes are logged under; empty = not in the changelog. |
 | `scan_workers` | `16` | Hosts scanned at the same time by the rescan and "Fetch these hosts". |
 | `auto_accept_statuses` | `['planned', 'staged']` | Host statuses whose first key of each type is accepted without approval. |
+
+Scope rules: an empty include list means all. A role or platform includes its child roles or
+platforms. Exclude always wins, so `device_roles_include: ['switch']` with
+`device_roles_exclude: ['soho-switch']` (a child of `switch`) takes the managed switches only. A host
+without a role or platform is in scope unless an include list for it is set. The old names
+`device_roles` and `vm_roles` stop NetBox at startup with a hint to the new ones.
 
 ## Permissions
 

@@ -14,8 +14,13 @@ class SSHFingerprintConfig(PluginConfig):
     default_settings = {
         # Role slugs of devices and VMs that run SSH (card, report, scans). Empty means all.
         # Hosts that already have keys always show their card.
-        'device_roles': [],
-        'vm_roles': [],
+        'device_roles_include': [],
+        'device_roles_exclude': [],
+        'vm_roles_include': [],
+        'vm_roles_exclude': [],
+        # Platform slugs, for devices and VMs (e.g. exclude windows)
+        'platforms_include': [],
+        'platforms_exclude': [],
         # Extra name variants in known_hosts: "sw-01" plus "sw-01.<suffix>" for each suffix
         'domain_suffixes': [],
         # What known_hosts lists per host by default: names, ips or both
@@ -45,6 +50,9 @@ class SSHFingerprintConfig(PluginConfig):
 
     def ready(self):
         super().ready()
+        from django.conf import settings
+        from .scope import check_settings
+        check_settings(settings.PLUGINS_CONFIG.get('netbox_ssh_fingerprint', {}))
         from .jobs import register_rescan
         register_rescan()
 
