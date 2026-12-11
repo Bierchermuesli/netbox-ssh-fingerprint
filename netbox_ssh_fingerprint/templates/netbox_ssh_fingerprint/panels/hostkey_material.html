@@ -1,27 +1,22 @@
 {% extends "ui/panels/_base.html" %}
-{% load i18n %}
+{% load helpers i18n %}
 
 {% block panel_content %}
   <div class="card-body">
     {% if mismatch %}
-      <div class="alert alert-danger">
-        {% if mismatch.is_pending %}
-          <strong>{% trans "Mismatch:" %}</strong>
-          {% blocktrans with type=object.key_type %}the host presents a different {{ type }} key than the active one. Approve only if the key changed on purpose (re-install, RMA, new firmware); approving revokes the active key. Otherwise check for a wrong IP, a replaced or cloned host, or interception.{% endblocktrans %}
-        {% else %}
-          <strong>{% trans "Challenged:" %}</strong>
-          {% blocktrans with type=object.key_type %}the host now presents a different {{ type }} key (pending).{% endblocktrans %}
-        {% endif %}
+      <div class="alert alert-danger"><div class="w-100">
+        <div>
+          {% if mismatch.is_pending %}
+            <strong>{% trans "Mismatch:" %}</strong>
+            {% blocktrans with type=object.key_type %}the host presents a different {{ type }} key than the active one. Approve only if the key changed on purpose (re-install, RMA, new firmware); approving revokes the active key. Otherwise check for a wrong IP, a replaced or cloned host, or interception.{% endblocktrans %}
+          {% else %}
+            <strong>{% trans "Challenged:" %}</strong>
+            {% blocktrans with type=object.key_type %}the host now presents a different {{ type }} key (pending).{% endblocktrans %}
+          {% endif %}
+        </div>
         <table class="table table-sm mt-2 mb-0">
           <thead><tr><th></th><th>{% trans "Fingerprint" %}</th><th>{% trans "Source" %}</th><th>{% trans "Recorded" %}</th><th>{% trans "Last seen" %}</th></tr></thead>
-          <tr>
-            <td>{% include 'netbox_ssh_fingerprint/inc/key_status.html' with key=mismatch.active %}</td>
-            <td class="font-monospace small text-break"><a href="{{ mismatch.active.get_absolute_url }}">{{ mismatch.active.fingerprint_sha256 }}</a></td>
-            <td class="small">{{ mismatch.active.get_source_display }}</td>
-            <td class="small text-nowrap">{{ mismatch.active.created|date:"Y-m-d" }}</td>
-            <td class="small text-nowrap">{{ mismatch.active.last_seen|date:"Y-m-d"|default:"—" }}</td>
-          </tr>
-          {% for key in mismatch.pending %}
+          {% for key in mismatch.keys %}
             <tr>
               <td>{% include 'netbox_ssh_fingerprint/inc/key_status.html' %}</td>
               <td class="font-monospace small text-break"><a href="{{ key.get_absolute_url }}">{{ key.fingerprint_sha256 }}</a></td>
@@ -32,32 +27,36 @@
           {% endfor %}
         </table>
         {% if mismatch.scan %}
-          <div class="small mt-2">
+          <div class="small text-muted mt-2">
             {% trans "Last scan" %}: {{ mismatch.scan.address }}{% if mismatch.scan.port != 22 %}:{{ mismatch.scan.port }}{% endif %}
             · {{ mismatch.scan.scanned_at|date:"Y-m-d H:i" }}
             {% if mismatch.scan.reachable %}· <span class="font-monospace">{{ mismatch.scan.banner }}</span>{% else %}· {% trans "not reachable" %}{% endif %}
           </div>
         {% endif %}
-      </div>
+      </div></div>
     {% endif %}
     {% if same_key %}
-      <div class="alert {% if same_key.unintended %}alert-warning{% else %}alert-info{% endif %}">
-        {% if same_key.unintended %}
-          {% trans "The same key is on other hosts. Mark it as shared on all of them if this is intended (HA pair, VIP), otherwise this is likely a cloned image." %}
-        {% else %}
-          {% trans "Shared key, also on:" %}
-        {% endif %}
-        <ul class="mb-0 mt-1">
+      <div class="alert {% if same_key.unintended %}alert-warning{% else %}alert-info{% endif %}"><div class="w-100">
+        <div>
+          {% if same_key.unintended %}
+            {% trans "The same key is on other hosts. Mark it as shared on all of them if this is intended (HA pair, VIP), otherwise this is likely a cloned image." %}
+          {% else %}
+            {% trans "Shared key, also on:" %}
+          {% endif %}
+        </div>
+        <table class="table table-sm mt-2 mb-0">
+          <thead><tr><th>{% trans "Host" %}</th><th>{% trans "Endpoint" %}</th><th>{% trans "Status" %}</th><th>{% trans "Shared" %}</th><th>{% trans "Last seen" %}</th><th></th></tr></thead>
           {% for key in same_key.keys %}
-            <li>
-              <a href="{{ key.host.get_absolute_url }}">{{ key.host }}</a>
-              {% if key.endpoint == 'oob' %}<span class="badge text-bg-blue">OOB</span>{% endif %}
-              {% include 'netbox_ssh_fingerprint/inc/key_status.html' %}
-              {% if key.shared %}<span class="badge text-bg-gray">shared</span>{% endif %}
-              <a href="{{ key.get_absolute_url }}" class="small">{% trans "key" %}</a>
-            </li>
+            <tr>
+              <td><a href="{{ key.host.get_absolute_url }}">{{ key.host }}</a></td>
+              <td class="small">{% if key.endpoint == 'oob' %}<span class="badge text-bg-blue">OOB</span>{% else %}{{ key.get_endpoint_display }}{% endif %}</td>
+              <td>{% include 'netbox_ssh_fingerprint/inc/key_status.html' %}</td>
+              <td>{% checkmark key.shared %}</td>
+              <td class="small text-nowrap">{{ key.last_seen|date:"Y-m-d"|default:"—" }}</td>
+              <td class="text-end small"><a href="{{ key.get_absolute_url }}">{% trans "key" %}</a></td>
+            </tr>
           {% endfor %}
-        </ul>
+        </table>
         <div class="btn-list mt-2">
           {% if same_key.unintended and can_change %}
             <form method="post" action="{% url 'plugins:netbox_ssh_fingerprint:hostkey_mark_shared' pk=object.pk %}">
@@ -76,7 +75,7 @@
             </form>
           {% endif %}
         </div>
-      </div>
+      </div></div>
     {% endif %}
     <div class="mb-1 text-muted small">{% trans "Public key" %}</div>
     <pre class="text-break" style="white-space: pre-wrap">{{ object.key_type }} {{ object.public_key }}</pre>

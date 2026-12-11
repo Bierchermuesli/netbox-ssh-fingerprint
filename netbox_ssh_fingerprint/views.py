@@ -132,7 +132,8 @@ class HostKeyView(generic.ObjectView):
         pending = [key] if key.status == HostKeyStatusChoices.PENDING else others
         active = others[0] if key.status == HostKeyStatusChoices.PENDING else key
         scan = EndpointScan.objects.filter(key.host_filter(), endpoint=key.endpoint).first()
-        return {'active': active, 'pending': pending, 'scan': scan, 'is_pending': key.status != 'active'}
+        return {'active': active, 'pending': pending, 'keys': [active, *pending], 'scan': scan,
+                'is_pending': key.status != 'active'}
 
     def get_extra_context(self, request, instance):
         return {
