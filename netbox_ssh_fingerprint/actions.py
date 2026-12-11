@@ -46,6 +46,44 @@ def approve(key, user):
     return key, replaced
 
 
+def same_key(key):
+    """
+    This key and the same key on other hosts (HA pairs, VIPs, clones), revoked ones left out.
+    """
+    return HostKey.objects.filter(fingerprint_sha256=key.fingerprint_sha256).exclude(
+        status=HostKeyStatusChoices.REVOKED)
+
+
+@transaction.atomic
+def mark_shared(key, user):
+    """
+    Mark the key as shared on every host that has it: an intended duplicate (HA pair, VIP).
+    Returns the number of keys changed.
+    """
+    group = list(same_key(key).select_for_update(of=('self',)))
+    for other in group:
+        require(user, CHANGE_PERMISSION, other, 'Marking keys as shared requires the change permission.')
+    changed = 0
+    for other in group:
+        if not other.shared:
+            # No full_clean here: each key alone fails the shared check until all are marked
+            other.snapshot()
+            other.shared = True
+            other.save()
+            changed += 1
+    return changed
+
+
+@transaction.atomic
+def approve_shared(key, user):
+    """
+    Approve the key on every host where it is pending, marked as shared: one step for an HA pair.
+    Returns the approved keys.
+    """
+    mark_shared(key, user)
+    return [approve(other, user)[0] for other in same_key(key).filter(status=HostKeyStatusChoices.PENDING)]
+
+
 def classify_for_approval(keys):
     """
     Sort keys for a bulk approval: new (no active key of that type yet), mismatch (would replace an

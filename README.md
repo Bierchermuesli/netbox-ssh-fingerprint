@@ -102,7 +102,8 @@ Attacks:
 - **Report**: charts of key types, best key exchange offered and SSH software; hosts without key,
   stale keys, mismatches, weak keys (DSA, RSA below 2048 bits), duplicates (intended for HA pairs when
   marked as shared, otherwise usually a cloned VM image; `?duplicate=true` and the key page show the
-  ones not marked as shared everywhere), post-quantum readiness, weak algorithms,
+  ones not marked as shared everywhere, with "Mark as shared on all hosts" and, for pending keys,
+  "Approve as shared" in one step), post-quantum readiness, weak algorithms,
   unreachable hosts, split into those with recorded keys (SSH ran there: down, firewall, wrong IP)
   and those never reached (no SSH, so exclude the role or platform, or filtered). Each section links to the full list: the key list with a filter, or the regular
   NetBox device and VM tables with all their filters, pagination and CSV export.
@@ -237,7 +238,8 @@ How to use the file with OpenSSH, Ansible, Netmiko and Paramiko: [docs/clients.m
 ## API
 
 - `/api/plugins/ssh-fingerprint/host-keys/`: CRUD; `POST …/{id}/approve/`, `POST …/{id}/revoke/`;
-  `POST …/approve/` with `{"ids": [...], "include_mismatches": false}` for many keys
+  `POST …/approve/` with `{"ids": [...], "include_mismatches": false}` for many keys;
+  `POST …/{id}/mark-shared/` and `POST …/{id}/approve-shared/` for the same key on several hosts
 - `POST /api/plugins/ssh-fingerprint/import-known-hosts/` with `{"data": "...", "status": "pending",
   "dry_run": true}`; with `"mode": "scan"` the lines are scan results (see
   [Hosts NetBox cannot reach](#hosts-netbox-cannot-reach))
