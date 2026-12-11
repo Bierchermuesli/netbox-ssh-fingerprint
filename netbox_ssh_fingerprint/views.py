@@ -25,6 +25,7 @@ from virtualization.models import VirtualMachine
 from . import actions, exports, filtersets, forms, importer, reports, tables
 from .choices import HostKeyStatusChoices
 from .scan import summary
+from .template_content import host_approval, mark_mismatches
 from .models import EndpointScan, HostKey
 
 HOST_MODELS = {'device': Device, 'virtualmachine': VirtualMachine}
@@ -92,6 +93,7 @@ class HostKeyView(generic.ObjectView):
         ],
         right_panels=[
             panels.TemplatePanel('netbox_ssh_fingerprint/panels/hostkey_material.html', title=_('Key')),
+            panels.TemplatePanel('netbox_ssh_fingerprint/panels/host_keys.html', title=_('Other keys of this host')),
             panels.CommentsPanel(),
         ],
     )
@@ -135,8 +137,27 @@ class HostKeyView(generic.ObjectView):
         return {'active': active, 'pending': pending, 'keys': [active, *pending], 'scan': scan,
                 'is_pending': key.status != 'active'}
 
+    @staticmethod
+    def host_keys(user, key):
+        """
+        The host's other keys (revoked left out) and its pending keys sorted for "Approve new keys".
+        """
+        host = key.host
+        if host is None:
+            return None
+        keys = mark_mismatches(list(HostKey.objects.restrict(user, 'view').filter(key.host_filter()).exclude(
+            status=HostKeyStatusChoices.REVOKED).select_related('device', 'virtual_machine').order_by(
+            'endpoint', 'key_type', 'status')))
+        return {
+            'host': host,
+            'model_name': host._meta.model_name,
+            'others': [k for k in keys if k.pk != key.pk],
+            'approval': host_approval(keys),
+        }
+
     def get_extra_context(self, request, instance):
         return {
+            'host_keys': self.host_keys(request.user, instance),
             'mismatch': self.mismatch(request.user, instance),
             'same_key': self.same_key(request.user, instance),
             'known_hosts': exports.known_hosts(HostKey.objects.filter(pk=instance.pk), weak_keys='all'),
@@ -388,6 +409,25 @@ class FetchView(LoginRequiredMixin, View):
         host = _get_host(request, model, pk)
         _fetch_and_report(request, host)
         return redirect(host.get_absolute_url())
+
+
+class ApproveHostView(LoginRequiredMixin, View):
+    """
+    Approve the new pending keys of a host; mismatches and conflicts are left for a separate decision.
+    """
+    def post(self, request, model, pk):
+        host = _get_host(request, model, pk)
+        result = _post_action(request, lambda: actions.approve_host(host, request.user),
+                              lambda r: f'Approved {len(r[1])} key(s) of {host}')
+        if result:
+            groups, _approved, errors = result
+            for key, error in errors:
+                messages.error(request, f'{key.key_type}: {error}')
+            left = len(groups['mismatch']) + len(groups['conflict'])
+            if left:
+                messages.warning(request, f'{left} pending key(s) left: they conflict with an active key '
+                                          'or another pending key; compare and approve them separately.')
+        return _redirect_back(request, host.get_absolute_url())
 
 
 class ReplaceHardwareView(LoginRequiredMixin, View):

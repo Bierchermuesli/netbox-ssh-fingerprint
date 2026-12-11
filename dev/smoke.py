@@ -201,6 +201,33 @@ try:
         dup_all = c.get('/plugins/ssh-fingerprint/duplicates/?show=all').content.decode()
         check(pair[0].fingerprint_sha256 not in dup and pair[0].fingerprint_sha256 in dup_all,
               'shared pair leaves the open duplicates, stays under all')
+        # First fetch of a new host: approve all new keys in one step, the mismatch stays pending
+        from cryptography.hazmat.primitives import serialization as ser
+        from cryptography.hazmat.primitives.asymmetric import ec, ed25519 as ed, rsa
+
+        def openssh(private):
+            return private.public_key().public_bytes(ser.Encoding.OpenSSH, ser.PublicFormat.OpenSSH).decode()
+
+        fresh = Device.objects.create(name='fresh-01', site=lab.site, role=lab.role, device_type=lab.device_type)
+        new_keys = [HostKey.objects.create(device=fresh, public_key=openssh(k), status='pending', source='scan')
+                    for k in (ed.Ed25519PrivateKey.generate(), ec.generate_private_key(ec.SECP256R1()),
+                              rsa.generate_private_key(public_exponent=65537, key_size=2048))]
+        HostKey.objects.create(device=fresh, endpoint='oob', public_key=openssh(ed.Ed25519PrivateKey.generate()),
+                               status='active', source='import')
+        oob_new = HostKey.objects.create(device=fresh, endpoint='oob', status='pending', source='scan',
+                                         public_key=openssh(ed.Ed25519PrivateKey.generate()))
+        card = c.get(fresh.get_absolute_url()).content.decode()
+        page = c.get(new_keys[0].get_absolute_url()).content.decode()
+        check('Approve 3 new keys' in card and 'Approve 3 new keys' in page and 'Other keys of this host' in page
+              and new_keys[1].fingerprint_sha256 in page and 'compare and approve separately' in page,
+              'host card and key page offer approving the 3 new keys, the mismatch listed apart')
+        r = c.post(f'/plugins/ssh-fingerprint/approve/device/{fresh.pk}/',
+                   {'return_url': new_keys[0].get_absolute_url()})
+        states = {k.pk: k.status for k in HostKey.objects.filter(device=fresh)}
+        check(r.status_code == 302 and r['Location'] == new_keys[0].get_absolute_url()
+              and all(states[k.pk] == 'active' for k in new_keys) and states[oob_new.pk] == 'pending',
+              f'approve new keys of a host: 3 active, the OOB mismatch still pending ({states})')
+
         r = c.get('/plugins/ssh-fingerprint/report/devices/no-pq/?export=table')
         check(r.status_code == 200 and 'sw-thun-01' in r.content.decode(), 'report host list exports CSV')
         r = c.get('/plugins/ssh-fingerprint/host-keys/')
@@ -293,8 +320,6 @@ try:
         r = c.get('/plugins/ssh-fingerprint/known-hosts/?revoked=0')
         check('@revoked' not in r.content.decode() and 'lab-ssh-7' in r.content.decode(), 'known_hosts: revoked=0')
         # Give one host with a weak key a strong one too
-        from cryptography.hazmat.primitives import serialization as ser
-        from cryptography.hazmat.primitives.asymmetric import ed25519 as ed
         weak_host = HostKey.objects.filter(WEAK_Q, status='active').first()
         HostKey(device=weak_host.device, virtual_machine=weak_host.virtual_machine, endpoint=weak_host.endpoint,
                 status='active', public_key=ed.Ed25519PrivateKey.generate().public_key().public_bytes(

@@ -15,6 +15,7 @@ urlpatterns = [
     path('report/<str:model>/<str:kind>/', views.HostReportListView.as_view(), name='report_hosts'),
     path('report/<str:model>/<str:kind>/fetch/', views.BulkFetchView.as_view(), name='report_hosts_fetch'),
     path('fetch/<str:model>/<int:pk>/', views.FetchView.as_view(), name='fetch'),
+    path('approve/<str:model>/<int:pk>/', views.ApproveHostView.as_view(), name='approve_host'),
     path('replace/<str:model>/<int:pk>/', views.ReplaceHardwareView.as_view(), name='replace_hardware'),
     path('metrics/', views.metrics_view, name='metrics'),
 ]

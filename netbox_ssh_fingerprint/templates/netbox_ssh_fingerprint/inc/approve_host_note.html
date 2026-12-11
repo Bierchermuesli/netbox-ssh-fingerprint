@@ -1,0 +1,6 @@
+{% load i18n %}{% if approval.mismatch or approval.conflict %}
+  <div class="small text-muted">
+    {% for key in approval.mismatch %}<div><span class="badge text-bg-red">mismatch</span> <a href="{{ key.get_absolute_url }}">{{ key.key_type }}{% if key.endpoint == 'oob' %} (OOB){% endif %}</a>: {% trans "compare and approve separately" %}</div>{% endfor %}
+    {% for key in approval.conflict %}<div><span class="badge text-bg-orange">{% trans "conflict" %}</span> <a href="{{ key.get_absolute_url }}">{{ key.key_type }}{% if key.endpoint == 'oob' %} (OOB){% endif %}</a>: {% trans "several pending keys of this type, approve one separately" %}</div>{% endfor %}
+  </div>
+{% endif %}

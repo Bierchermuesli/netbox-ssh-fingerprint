@@ -1,0 +1,8 @@
+{% load i18n %}{% if can_approve and approval.new %}
+  <form method="post" action="{% url 'plugins:netbox_ssh_fingerprint:approve_host' model=model_name pk=host.pk %}" class="d-inline">
+    {% csrf_token %}{% if return_url %}<input type="hidden" name="return_url" value="{{ return_url }}">{% endif %}
+    <button type="submit" class="btn btn-sm btn-green" title="{% trans 'Approve the pending keys of this host that do not replace an active key' %}">
+      <i class="mdi mdi-check-all"></i> {% blocktrans count n=approval.new|length %}Approve {{ n }} new key{% plural %}Approve {{ n }} new keys{% endblocktrans %}
+    </button>
+  </form>
+{% endif %}
