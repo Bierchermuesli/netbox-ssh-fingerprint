@@ -302,7 +302,7 @@ for name, model, role, site, profile, kinds, mode in PLAN:
         make_key(host, kind, last_seen_days=45 if stale else 0, public_key=public_key,
                  description='cloned from template' if public_key else '')
 
-# Access points have an IP but no SSH: out of scope (device_roles), no card, not in the report
+# Access points have an IP but no SSH: out of scope (device_roles_include), no card, not in the report
 for i in range(1, 4):
     host = device(f'ap-thun-{i:02d}', 'C9120AXI', 'Access Point', 'Filiale Thun')
     host.tags.add(demo_tag)

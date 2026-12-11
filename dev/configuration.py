@@ -2,7 +2,9 @@ PLUGINS = ["netbox_ssh_fingerprint"]
 PLUGINS_CONFIG = {
     "netbox_ssh_fingerprint": {
         # Access points, patch panels and the like never run SSH
-        "device_roles": ["router", "switch", "firewall", "server", "console-server"],
+        "device_roles_include": ["router", "switch", "firewall", "server", "console-server"],
+        # Servers without SSH
+        "platforms_exclude": ["windows"],
         "domain_suffixes": [],
     },
 }

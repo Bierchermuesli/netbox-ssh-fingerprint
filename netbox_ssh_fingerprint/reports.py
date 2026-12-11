@@ -49,11 +49,11 @@ def host_kind_queryset(model, kind, algorithm=None):
     Hosts of one report section, as a queryset of the model so NetBox's own list view can show it.
     """
     field = 'device' if model is Device else 'virtual_machine'
-    qs = model.objects.all()
+    qs = model.objects.filter(scope_filter(model))  # role and platform rules, for every section
     if kind == 'without-key':
         active = HostKey.objects.filter(
             **{field: OuterRef('pk')}, endpoint=HostKeyEndpointChoices.HOST, status=HostKeyStatusChoices.ACTIVE)
-        qs = qs.filter(Q(primary_ip4__isnull=False) | Q(primary_ip6__isnull=False), scope_filter(model))
+        qs = qs.filter(Q(primary_ip4__isnull=False) | Q(primary_ip6__isnull=False))
         if model is Device:  # stack members are covered by the master's keys
             qs = qs.filter(Q(virtual_chassis__isnull=True) | Q(vc_master_for__isnull=False))
         return qs.exclude(Exists(active))
@@ -71,7 +71,7 @@ def host_kind_queryset(model, kind, algorithm=None):
 
 def hosts_without_key(user):
     """
-    Devices and VMs in scope (device_roles, vm_roles) with a primary IP but no active host key.
+    Devices and VMs in scope (role and platform rules) with a primary IP but no active host key.
     """
     out = []
     for model, field in ((Device, 'device'), (VirtualMachine, 'virtual_machine')):
@@ -194,6 +194,15 @@ TYPE_LABELS = {'ssh-mldsa44-ed25519': 'ML-DSA-44 + Ed25519 (post-quantum)', 'ssh
                'ssh-ed448': 'Ed448', 'ssh-rsa': 'RSA'}
 
 
+def scans_in_scope(user):
+    """
+    Scan results of the hosts the user may view and the role and platform rules cover.
+    """
+    device_ids = Device.objects.restrict(user, 'view').filter(scope_filter(Device)).values('pk')
+    vm_ids = VirtualMachine.objects.restrict(user, 'view').filter(scope_filter(VirtualMachine)).values('pk')
+    return EndpointScan.objects.filter(Q(device__in=device_ids) | Q(virtual_machine__in=vm_ids))
+
+
 def charts(user):
     """
     Data for the donut charts: active key types, best key exchange offered, SSH software.
@@ -213,9 +222,7 @@ def charts(user):
     type_colors = {'ML-DSA-44 + Ed25519 (post-quantum)': 'teal', 'Ed25519': 'green', 'Ed448': 'cyan',
                    'ECDSA': 'blue', 'RSA': 'purple', 'weak (DSA, RSA < 2048)': 'red'}
 
-    device_ids = Device.objects.restrict(user, 'view').values('pk')
-    vm_ids = VirtualMachine.objects.restrict(user, 'view').values('pk')
-    scans = EndpointScan.objects.filter(Q(device__in=device_ids) | Q(virtual_machine__in=vm_ids), reachable=True)
+    scans = scans_in_scope(user).filter(reachable=True)
     kex = Counter()
     software = Counter()
     for offered, banner in scans.values_list('kex', 'banner'):

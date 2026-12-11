@@ -161,6 +161,45 @@ try:
               'key list shows quick filters')
         r = c.get(Device.objects.get(name='ap-thun-01').get_absolute_url())
         check(r.status_code == 200 and 'SSH Host Keys' not in r.content.decode(), 'no card on an access point')
+        from django.utils import timezone
+        EndpointScan.objects.create(device=Device.objects.get(name='ap-thun-01'), address='192.0.2.250',
+                                    scanned_at=timezone.now(), reachable=False, error='Connection refused')
+        body = c.get('/plugins/ssh-fingerprint/report/devices/unreachable/').content.decode()
+        check('ap-thun-01' not in body and 'sw-thun-05' in body,
+              'scan-based report lists skip out-of-scope hosts that were scanned anyway')
+        from dcim.models import Platform
+        from netbox_ssh_fingerprint.scope import in_scope
+        nokey = Device.objects.get(name='srv-nokey-01')
+        Device.objects.filter(pk=nokey.pk).update(platform=Platform.objects.create(name='Windows', slug='windows'))
+        nokey.refresh_from_db()
+        body = c.get('/plugins/ssh-fingerprint/report/devices/without-key/').content.decode()
+        check(not in_scope(nokey) and 'srv-nokey-01' not in body and in_scope(lab),
+              'platforms_exclude: a Windows server is out of scope, hosts without platform stay in')
+        Device.objects.filter(pk=nokey.pk).update(platform=None)
+        from dcim.models import DeviceRole
+        from django.core.exceptions import ImproperlyConfigured
+        from netbox_ssh_fingerprint.scope import check_settings
+        switch_role = DeviceRole.objects.get(slug='switch')
+        soho = DeviceRole.objects.create(name='SOHO switch', slug='soho-switch', parent=switch_role)
+        managed = DeviceRole.objects.create(name='Core switch', slug='core-switch', parent=switch_role)
+        plugin_config = settings.PLUGINS_CONFIG['netbox_ssh_fingerprint']
+        plugin_config['device_roles_exclude'] = ['soho-switch']
+        sw = Device.objects.filter(role=switch_role).first()
+        try:
+            in_child = Device(name='x', role=managed, site=sw.site, device_type=sw.device_type)
+            in_soho = Device(name='y', role=soho, site=sw.site, device_type=sw.device_type)
+            Device.objects.filter(pk=sw.pk).update(role=soho)
+            listed = sw in Device.objects.filter(reports.scope_filter(Device))
+            check(in_scope(in_child) and not in_scope(in_soho) and not listed,
+                  'roles include their children; an excluded child role wins')
+        finally:
+            plugin_config['device_roles_exclude'] = []
+            Device.objects.filter(pk=sw.pk).update(role=switch_role)
+        try:
+            check_settings({'device_roles': ['server']})
+            check(False, 'old setting name device_roles is rejected')
+        except ImproperlyConfigured as e:
+            check('device_roles_include' in str(e), 'old setting name device_roles is rejected')
 
         # UI fetch runs in the request and returns to the host page
         r = c.post(f'/plugins/ssh-fingerprint/fetch/device/{old.pk}/', follow=True)
