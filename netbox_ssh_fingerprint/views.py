@@ -69,7 +69,7 @@ class HostKeyListView(generic.ObjectListView):
         quick = [
             ('Pending', 'status=pending', counts.get('pending', 0), 'yellow'),
             ('Mismatches', 'mismatch=true', mismatch, 'red'),
-            ('Duplicates', 'duplicate=true', duplicate, 'orange'),
+            ('Duplicates', 'duplicate=true&sort=fingerprint_sha256', duplicate, 'orange'),
             ('Active', 'status=active', counts.get('active', 0), 'green'),
             ('Revoked', 'status=revoked', counts.get('revoked', 0), 'gray'),
             ('All', '', sum(counts.values()), 'blue'),
