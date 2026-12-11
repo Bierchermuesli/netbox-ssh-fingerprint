@@ -203,3 +203,22 @@ class SSHFPView(APIView):
             raise APIPermissionDenied()
         return HttpResponse(exports.sshfp_zone(filtered_keys(request), weak_keys_option(request)),
                             content_type='text/plain; charset=utf-8')
+
+
+class MetricsView(APIView):
+    """
+    Prometheus metrics of the host keys and scans the token's user may view (text exposition format).
+    Scrape with an API token: authorization: {type: Token, credentials: <token>}.
+    """
+    permission_classes = [IsAuthenticatedOrLoginNotRequired]
+
+    @extend_schema(responses={(200, 'text/plain'): OpenApiTypes.STR})
+    def get(self, request):
+        if not request.user.has_perm('netbox_ssh_fingerprint.view_hostkey'):
+            raise APIPermissionDenied()
+        try:
+            from .. import metrics
+            content, content_type = metrics.render(request.user)
+        except ImportError:
+            return HttpResponse('prometheus_client is not installed', status=501, content_type='text/plain')
+        return HttpResponse(content, content_type=content_type)
