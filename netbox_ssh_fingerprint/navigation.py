@@ -45,6 +45,11 @@ menu = PluginMenu(
                 link_text=_('Report'),
                 permissions=['netbox_ssh_fingerprint.view_hostkey'],
             ),
+            PluginMenuItem(
+                link='plugins:netbox_ssh_fingerprint:scan_runs',
+                link_text=_('Scan runs'),
+                permissions=['netbox_ssh_fingerprint.view_hostkey'],
+            ),
         )),
         (_('Export'), (
             PluginMenuItem(

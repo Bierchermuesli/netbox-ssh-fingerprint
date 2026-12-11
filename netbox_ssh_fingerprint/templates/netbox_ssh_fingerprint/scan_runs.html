@@ -1,0 +1,81 @@
+{% extends 'generic/_base.html' %}
+{% load i18n helpers %}
+
+{% block title %}{% trans "Scan runs" %}{% endblock %}
+
+{% block content %}
+<div class="card">
+  <h2 class="card-header">{% trans "Scheduled rescan" %}</h2>
+  <table class="table attr-table">
+    <tr>
+      <th>{% trans "Interval" %}</th>
+      <td>
+        {% if interval_hours %}{% blocktrans with h=interval_hours %}every {{ h }} hours{% endblocktrans %}
+        {% else %}<span class="text-muted">{% trans "off" %}</span> <span class="small text-muted">(rescan_interval_hours)</span>{% endif %}
+      </td>
+    </tr>
+    <tr><th>{% trans "Changes logged as" %}</th><td>{{ rescan_user|placeholder }}</td></tr>
+    <tr><th>{% trans "Parallel scans" %}</th><td>{{ scan_workers }}</td></tr>
+    <tr>
+      <th>{% trans "Next run" %}</th>
+      <td>
+        {% if next_run %}<a href="{{ next_run.get_absolute_url }}">{{ next_run.scheduled|isodatetime:"minutes"|default:_("queued") }}</a>
+        {% elif interval_hours %}<span class="text-warning">{% trans "not scheduled: restart the rqworker" %}</span>
+        {% else %}{{ ''|placeholder }}{% endif %}
+      </td>
+    </tr>
+    <tr>
+      <th>{% trans "Last run" %}</th>
+      <td>
+        {% if last_run %}
+          <a href="{{ last_run.get_absolute_url }}">{{ last_run.completed|isodatetime:"minutes" }}</a>
+          {% badge last_run.get_status_display bg_color=last_run.get_status_color %}
+          {% if last_run.duration %}<span class="text-muted">· {{ last_run.duration }}</span>{% endif %}
+        {% else %}{{ ''|placeholder }}{% endif %}
+      </td>
+    </tr>
+  </table>
+</div>
+
+<div class="card">
+  <h2 class="card-header">{% trans "Latest rescans and bulk fetches" %}</h2>
+  <div class="table-responsive">
+    <table class="table table-hover">
+      <thead>
+        <tr>
+          <th>{% trans "Started" %}</th><th>{% trans "Run" %}</th><th>{% trans "Status" %}</th>
+          <th class="text-end">{% trans "Duration" %}</th><th class="text-end">{% trans "Hosts" %}</th>
+          <th class="text-end">{% trans "Reachable" %}</th><th class="text-end">{% trans "Unreachable" %}</th>
+          <th class="text-end">{% trans "New keys" %}</th><th class="text-end">{% trans "Mismatches" %}</th>
+          <th class="text-end">{% trans "Signature invalid" %}</th><th class="text-end">{% trans "Revoked seen" %}</th>
+          <th class="text-end">{% trans "Failed" %}</th>
+        </tr>
+      </thead>
+      {% for job in runs %}
+        <tr>
+          <td class="text-nowrap"><a href="{{ job.get_absolute_url }}">{{ job.started|default:job.created|isodatetime:"minutes" }}</a></td>
+          <td>
+            {% if job.interval %}<i class="mdi mdi-clock-outline" title="{% trans 'scheduled' %}"></i>{% endif %}
+            {{ job.name }}{% if job.user %} <span class="text-muted small">· {{ job.user }}</span>{% endif %}
+          </td>
+          <td>{% badge job.get_status_display bg_color=job.get_status_color %}</td>
+          <td class="text-end text-nowrap">{{ job.duration|default:"" }}</td>
+          <td class="text-end">{{ job.totals.hosts|default_if_none:"" }}</td>
+          <td class="text-end">{{ job.totals.reachable|default_if_none:"" }}</td>
+          <td class="text-end">{% if job.totals.unreachable %}<span class="text-orange">{{ job.totals.unreachable }}</span>{% endif %}</td>
+          <td class="text-end">{% if job.totals.new_active or job.totals.new_pending %}{{ job.totals.new_active|default:0 }} / {{ job.totals.new_pending|default:0 }}{% endif %}</td>
+          <td class="text-end">{% if job.totals.mismatched %}<span class="badge text-bg-red">{{ job.totals.mismatched }}</span>{% endif %}</td>
+          <td class="text-end">{% if job.totals.signature_invalid %}<span class="badge text-bg-red">{{ job.totals.signature_invalid }}</span>{% endif %}</td>
+          <td class="text-end">{% if job.totals.revoked_seen %}<span class="badge text-bg-red">{{ job.totals.revoked_seen }}</span>{% endif %}</td>
+          <td class="text-end">{% if job.totals.failed %}<span class="text-danger">{{ job.totals.failed }}</span>{% endif %}</td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="12" class="text-muted">{% trans "No runs yet." %}</td></tr>
+      {% endfor %}
+    </table>
+  </div>
+  <div class="card-footer small text-muted">
+    {% trans "New keys: active / pending. Mismatches, invalid signatures and revoked keys seen need a look; the job page has the hosts in its log." %}
+  </div>
+</div>
+{% endblock %}
