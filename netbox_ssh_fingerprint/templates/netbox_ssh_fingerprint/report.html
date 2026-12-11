@@ -11,6 +11,10 @@
 {% url 'plugins:netbox_ssh_fingerprint:report_hosts' model='virtual-machines' kind='no-pq' as vm_nopq %}
 {% url 'plugins:netbox_ssh_fingerprint:report_hosts' model='devices' kind='unreachable' as dev_unreach %}
 {% url 'plugins:netbox_ssh_fingerprint:report_hosts' model='virtual-machines' kind='unreachable' as vm_unreach %}
+{% url 'plugins:netbox_ssh_fingerprint:report_hosts' model='devices' kind='unreachable-known' as dev_unreach_known %}
+{% url 'plugins:netbox_ssh_fingerprint:report_hosts' model='virtual-machines' kind='unreachable-known' as vm_unreach_known %}
+{% url 'plugins:netbox_ssh_fingerprint:report_hosts' model='devices' kind='unreachable-never' as dev_unreach_never %}
+{% url 'plugins:netbox_ssh_fingerprint:report_hosts' model='virtual-machines' kind='unreachable-never' as vm_unreach_never %}
 {% url 'plugins:netbox_ssh_fingerprint:report_hosts' model='devices' kind='weak-algorithms' as dev_weakalg %}
 {% url 'plugins:netbox_ssh_fingerprint:report_hosts' model='virtual-machines' kind='weak-algorithms' as vm_weakalg %}
 
@@ -220,10 +224,27 @@
           {% if alg.unreachable_hosts.1 %}<a href="{{ vm_unreach }}" class="btn btn-ghost-primary btn-sm">{% blocktrans with n=alg.unreachable_hosts.1 %}{{ n }} VMs{% endblocktrans %}</a>{% endif %}
         </div>
       </h2>
+      <div class="card-body py-2 small">
+        <div title="{% trans 'Keys were recorded, so SSH ran there: host down, firewall changed or wrong IP' %}">
+          <span class="badge text-bg-red">{% trans "had SSH" %}</span>
+          {% if alg.unreachable_known.0 %}<a href="{{ dev_unreach_known }}">{% blocktrans with n=alg.unreachable_known.0 %}{{ n }} devices{% endblocktrans %}</a>{% endif %}
+          {% if alg.unreachable_known.1 %}<a href="{{ vm_unreach_known }}">{% blocktrans with n=alg.unreachable_known.1 %}{{ n }} VMs{% endblocktrans %}</a>{% endif %}
+          {% if not alg.unreachable_known.0 and not alg.unreachable_known.1 %}<span class="text-muted">{% trans "none" %}</span>{% endif %}
+        </div>
+        <div class="mt-1" title="{% trans 'No key ever recorded: probably no SSH (exclude the role or platform), or filtered (scan from where it is reachable)' %}">
+          <span class="badge text-bg-gray">{% trans "never reached" %}</span>
+          {% if alg.unreachable_never.0 %}<a href="{{ dev_unreach_never }}">{% blocktrans with n=alg.unreachable_never.0 %}{{ n }} devices{% endblocktrans %}</a>{% endif %}
+          {% if alg.unreachable_never.1 %}<a href="{{ vm_unreach_never }}">{% blocktrans with n=alg.unreachable_never.1 %}{{ n }} VMs{% endblocktrans %}</a>{% endif %}
+          {% if not alg.unreachable_never.0 and not alg.unreachable_never.1 %}<span class="text-muted">{% trans "none" %}</span>{% endif %}
+        </div>
+      </div>
       <table class="table table-hover">
         {% for scan in alg.unreachable %}
           <tr>
-            <td><a href="{{ scan.host.get_absolute_url }}">{{ scan.host }}</a></td>
+            <td>
+              <a href="{{ scan.host.get_absolute_url }}">{{ scan.host }}</a>
+              {% if scan.had_keys %}<span class="badge text-bg-red">{% trans "had SSH" %}</span>{% else %}<span class="badge text-bg-gray">{% trans "never reached" %}</span>{% endif %}
+            </td>
             <td class="font-monospace small">{{ scan.address }}</td>
             <td class="small text-muted">{{ scan.error|truncatechars:60 }}</td>
           </tr>

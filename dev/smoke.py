@@ -146,6 +146,7 @@ try:
             ('/plugins/ssh-fingerprint/report/devices/without-key/', 'srv-nokey-02', 'sw-stack-a2'),
             ('/plugins/ssh-fingerprint/report/devices/no-pq/', 'sw-thun-01', 'srv-bern-01<'),
             ('/plugins/ssh-fingerprint/report/devices/unreachable/', 'sw-thun-05', 'sw-thun-01<'),
+            ('/plugins/ssh-fingerprint/report/devices/unreachable-known/', 'sw-thun-05', 'sw-thun-01<'),
             ('/plugins/ssh-fingerprint/report/devices/weak-algorithms/?algorithm=kex:diffie-hellman-group1-sha1',
              'sw-thun-01', 'sw-bern-01<'),
             ('/plugins/ssh-fingerprint/report/virtual-machines/no-pq/', 'vm-clone-01', 'vm-app-01<'),
@@ -178,6 +179,16 @@ try:
         body = c.get('/plugins/ssh-fingerprint/report/devices/unreachable/').content.decode()
         check('ap-thun-01' not in body and 'sw-thun-05' in body,
               'scan-based report lists skip out-of-scope hosts that were scanned anyway')
+        never = Device.objects.get(name='srv-nokey-01')
+        EndpointScan.objects.create(device=never, address='192.0.2.251', scanned_at=timezone.now(),
+                                    reachable=False, error='Connection timed out')
+        known = c.get('/plugins/ssh-fingerprint/report/devices/unreachable-known/').content.decode()
+        nev = c.get('/plugins/ssh-fingerprint/report/devices/unreachable-never/').content.decode()
+        report = c.get('/plugins/ssh-fingerprint/report/').content.decode()
+        check('srv-nokey-01' in nev and 'srv-nokey-01' not in known and 'sw-thun-05' not in nev
+              and 'never reached' in report and 'had SSH' in report,
+              'unreachable split: had SSH (keys recorded) vs never reached')
+        EndpointScan.objects.filter(device=never).delete()
         from dcim.models import Platform
         from netbox_ssh_fingerprint.scope import in_scope
         nokey = Device.objects.get(name='srv-nokey-01')

@@ -103,7 +103,8 @@ Attacks:
   stale keys, mismatches, weak keys (DSA, RSA below 2048 bits), duplicates (intended for HA pairs when
   marked as shared, otherwise usually a cloned VM image; `?duplicate=true` and the key page show the
   ones not marked as shared everywhere), post-quantum readiness, weak algorithms,
-  unreachable hosts. Each section links to the full list: the key list with a filter, or the regular
+  unreachable hosts, split into those with recorded keys (SSH ran there: down, firewall, wrong IP)
+  and those never reached (no SSH, so exclude the role or platform, or filtered). Each section links to the full list: the key list with a filter, or the regular
   NetBox device and VM tables with all their filters, pagination and CSV export.
 - **REST API** for everything, including approve, revoke, fetch and the exports.
 

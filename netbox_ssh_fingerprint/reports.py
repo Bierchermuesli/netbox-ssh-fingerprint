@@ -24,6 +24,8 @@ HOST_KINDS = {
     'no-pq': 'without post-quantum key exchange',
     'weak-algorithms': 'offering weak algorithms',
     'unreachable': 'not reachable by SSH',
+    'unreachable-known': 'not reachable by SSH, with host keys (SSH ran there: down, firewall, wrong IP?)',
+    'unreachable-never': 'never reached by SSH, no host keys (no SSH, or filtered?)',
 }
 
 
@@ -60,8 +62,12 @@ def host_kind_queryset(model, kind, algorithm=None):
     scans = EndpointScan.objects.filter(**{field: OuterRef('pk')})
     if kind == 'no-pq':
         scans = scans.filter(reachable=True, pq_ready=False)
-    elif kind == 'unreachable':
+    elif kind.startswith('unreachable'):
         scans = scans.filter(reachable=False)
+        if kind != 'unreachable':
+            # Any recorded key, revoked ones included, shows SSH ran on the host at some point
+            keys = Exists(HostKey.objects.filter(**{field: OuterRef('pk')}))
+            qs = qs.filter(keys) if kind == 'unreachable-known' else qs.exclude(keys)
     elif kind == 'weak-algorithms':
         scans = scans.filter(reachable=True).exclude(weak_algorithms=[])
         if algorithm:
@@ -153,11 +159,7 @@ def algorithms(user):
     """
     What the scanned endpoints offer: post-quantum key exchange and weak algorithms.
     """
-    device_ids = Device.objects.restrict(user, 'view').values('pk')
-    vm_ids = VirtualMachine.objects.restrict(user, 'view').values('pk')
-    scans = EndpointScan.objects.filter(
-        Q(device__in=device_ids) | Q(virtual_machine__in=vm_ids),
-    ).select_related('device', 'virtual_machine')
+    scans = scans_in_scope(user).select_related('device', 'virtual_machine')
     reachable = scans.filter(reachable=True)
     weak_counter = Counter()
     for algs in reachable.values_list('weak_algorithms', flat=True):
@@ -166,10 +168,15 @@ def algorithms(user):
     return {
         'not_pq_hosts': _host_counts(user, 'no-pq'),
         'unreachable_hosts': _host_counts(user, 'unreachable'),
+        'unreachable_known': _host_counts(user, 'unreachable-known'),
+        'unreachable_never': _host_counts(user, 'unreachable-never'),
         'weak_hosts': _host_counts(user, 'weak-algorithms'),
         'scanned': scans.count(),
         'reachable': reachable.count(),
-        'unreachable': list(scans.filter(reachable=False).order_by('-scanned_at')[:LIMIT]),
+        'unreachable': list(scans.filter(reachable=False).annotate(had_keys=Exists(HostKey.objects.filter(
+            Q(device=OuterRef('device'), device__isnull=False)
+            | Q(virtual_machine=OuterRef('virtual_machine'), virtual_machine__isnull=False))))
+            .order_by('-had_keys', '-scanned_at')[:LIMIT]),
         'pq_ready': reachable.filter(pq_ready=True).count(),
         'not_pq': list(reachable.filter(pq_ready=False).order_by('device__name', 'virtual_machine__name')[:LIMIT]),
         'not_pq_count': reachable.filter(pq_ready=False).count(),
