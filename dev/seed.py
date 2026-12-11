@@ -93,7 +93,7 @@ def address(host, ip, dns_name='', oob=False):
 
 
 #
-# Real hosts in the lab: no keys, use "Fetch & verify"
+# Real hosts in the lab: no keys, use "Fetch"
 #
 gateway = device('gateway', 'Linux Router', 'Router', 'Lab')
 address(gateway, '100.88.88.1/24')

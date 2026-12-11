@@ -54,7 +54,7 @@ services:
       netbox:
         condition: service_healthy
 
-  # SSH servers of different OpenSSH generations at fixed addresses, so "Fetch & verify" works anywhere.
+  # SSH servers of different OpenSSH generations at fixed addresses, so "Fetch" works anywhere.
   # Older Alpine releases pin older OpenSSH versions.
   ssh-10:  # OpenSSH 10: ML-KEM post-quantum key exchange by default
     <<: &sshd

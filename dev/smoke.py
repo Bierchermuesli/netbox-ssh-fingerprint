@@ -125,8 +125,10 @@ try:
             body = r.content.decode()
             check(r.status_code == 200 and needle in body, f'GET {url} (status {r.status_code})')
         r = c.get(old.get_absolute_url())
-        check('no PQ KEX' in r.content.decode() and 'Fetch & verify' in r.content.decode(),
+        check('no PQ KEX' in r.content.decode() and 'Fetch' in r.content.decode() and 'target="_blank">known_hosts' not in r.content.decode(),
               'device card shows PQ badge and fetch button')
+        r = c.get('/plugins/ssh-fingerprint/host-keys/?status=pending')
+        check('title="Compare and approve"' in r.content.decode(), 'pending status links to the key to approve it')
         r = c.get('/plugins/ssh-fingerprint/report/')
         body = r.content.decode()
         check('srv-bern-03' in body and 'vm-clone-01' in body and 'srv-nokey-01' in body,

@@ -1,0 +1,1 @@
+{% load helpers i18n %}{% if key.status == 'pending' %}<a href="{{ key.get_absolute_url }}" title="{% trans 'Compare and approve' %}">{% badge key.get_status_display bg_color=key.get_status_color %}</a>{% else %}{% badge key.get_status_display bg_color=key.get_status_color %}{% endif %}

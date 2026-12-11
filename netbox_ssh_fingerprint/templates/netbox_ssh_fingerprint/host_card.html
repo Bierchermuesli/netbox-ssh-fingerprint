@@ -6,8 +6,8 @@
       {% if can_fetch %}
         <form method="post" action="{% url 'plugins:netbox_ssh_fingerprint:fetch' model=model_name pk=host.pk %}" class="d-inline">
           {% csrf_token %}
-          <button type="submit" class="btn btn-ghost-primary btn-sm" title="{% trans 'Fetch the keys from the host and compare them' %}">
-            <i class="mdi mdi-key-chain"></i> {% trans "Fetch & verify" %}
+          <button type="submit" class="btn btn-ghost-primary btn-sm" title="{% trans 'Fetch the keys from the host and compare them with the recorded ones; new keys wait for approval' %}">
+            <i class="mdi mdi-key-chain"></i> {% trans "Fetch" %}
           </button>
         </form>
       {% endif %}
@@ -15,9 +15,6 @@
         <a href="{% url 'plugins:netbox_ssh_fingerprint:hostkey_add' %}?{{ host_field }}={{ host.pk }}&return_url={{ host.get_absolute_url }}" class="btn btn-ghost-primary btn-sm">
           <i class="mdi mdi-plus-thick"></i> {% trans "Add" %}
         </a>
-      {% endif %}
-      {% if keys %}
-        <a href="{% url 'plugins:netbox_ssh_fingerprint:known_hosts' %}?{{ host_field }}_id={{ host.pk }}" class="btn btn-ghost-secondary btn-sm" target="_blank">known_hosts</a>
       {% endif %}
     </div>
   </h2>
@@ -34,7 +31,7 @@
             {% if key.shared %}<span class="badge text-bg-gray">shared</span>{% endif %}
           </td>
           <td class="font-monospace small text-break"><a href="{{ key.get_absolute_url }}">{{ key.fingerprint_sha256 }}</a></td>
-          <td>{% badge key.get_status_display bg_color=key.get_status_color %}</td>
+          <td>{% include 'netbox_ssh_fingerprint/inc/key_status.html' %}</td>
           <td class="small text-nowrap">{{ key.last_seen|date:"Y-m-d"|placeholder }}</td>
         </tr>
       {% endfor %}
