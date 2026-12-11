@@ -125,8 +125,10 @@ try:
             body = r.content.decode()
             check(r.status_code == 200 and needle in body, f'GET {url} (status {r.status_code})')
         r = c.get(old.get_absolute_url())
-        check('no PQ KEX' in r.content.decode() and 'Fetch & verify' in r.content.decode(),
+        check('no PQ KEX' in r.content.decode() and 'Fetch' in r.content.decode() and 'target="_blank">known_hosts' not in r.content.decode(),
               'device card shows PQ badge and fetch button')
+        r = c.get('/plugins/ssh-fingerprint/host-keys/?status=pending')
+        check('title="Compare and approve"' in r.content.decode(), 'pending status links to the key to approve it')
         r = c.get('/plugins/ssh-fingerprint/report/')
         body = r.content.decode()
         check('srv-bern-03' in body and 'vm-clone-01' in body and 'srv-nokey-01' in body,
@@ -148,12 +150,21 @@ try:
              'sw-thun-01', 'sw-bern-01<'),
             ('/plugins/ssh-fingerprint/report/virtual-machines/no-pq/', 'vm-clone-01', 'vm-app-01<'),
             ('/plugins/ssh-fingerprint/host-keys/?mismatch=true', 'srv-bern-03', 'srv-bern-01<'),
-            ('/plugins/ssh-fingerprint/host-keys/?duplicate=true', 'vm-clone-02', 'vm-app-01<'),
+            ('/plugins/ssh-fingerprint/host-keys/?duplicate=true', 'vm-clone-02', 'fw-bern-a<'),
             ('/plugins/ssh-fingerprint/host-keys/?never_seen=true', 'vm-app-07', 'srv-bern-01<'),
         ):
             r = c.get(url)
             body = r.content.decode()
             check(r.status_code == 200 and present in body and absent not in body, f'GET {url} ({r.status_code})')
+        clone = HostKey.objects.filter(virtual_machine__name='vm-clone-01').first()
+        body = c.get(clone.get_absolute_url()).content.decode()
+        fw = HostKey.objects.get(device__name='fw-bern-a')
+        fw_body = c.get(fw.get_absolute_url()).content.decode()
+        check('likely a cloned image' in body and 'vm-clone-02' in body
+              and 'Shared key, also on' in fw_body and 'fw-bern-b' in fw_body,
+              'key page lists the other hosts with the same key (clone warning, shared info)')
+        body = c.get('/plugins/ssh-fingerprint/host-keys/').content.decode()
+        check('Duplicates <span' in body, 'key list has a Duplicates quick filter')
         r = c.get('/plugins/ssh-fingerprint/report/devices/no-pq/?export=table')
         check(r.status_code == 200 and 'sw-thun-01' in r.content.decode(), 'report host list exports CSV')
         r = c.get('/plugins/ssh-fingerprint/host-keys/')

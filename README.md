@@ -52,9 +52,9 @@ Attacks:
   in status `planned` or `staged` gets its first key of each type accepted automatically, so
   provisioning needs no manual step. Approving a new key revokes the previous one of that type. A
   recorded key cannot be changed to another key, host or endpoint: that is a new key and needs approval.
-- **Fetch & verify** button on device and VM pages (`fetch` permission). Connects to the host right
+- **Fetch** button on device and VM pages (`fetch` permission). Connects to the host right
   away, reads its keys and compares them; the result shows on the host page. New keys wait for
-  approval; a key that differs from the active one is a mismatch. Changes land in the NetBox changelog
+  approval (click "Pending" on the card or in the key list to compare and approve); a key that differs from the active one is a mismatch. Changes land in the NetBox changelog
   under the user. The API can do the same, or queue a background job. Each key counts only once the
   server has signed the key exchange with it, so a replayed public key (interception) is reported as
   `HOST KEY SIGNATURE INVALID` instead of a match. OpenSSH 9.8 and newer briefly block a source that
@@ -101,7 +101,8 @@ Attacks:
 - **SSHFP export** as a zone file snippet.
 - **Report**: charts of key types, best key exchange offered and SSH software; hosts without key,
   stale keys, mismatches, weak keys (DSA, RSA below 2048 bits), duplicates (intended for HA pairs when
-  marked as shared, otherwise usually a cloned VM image), post-quantum readiness, weak algorithms,
+  marked as shared, otherwise usually a cloned VM image; `?duplicate=true` and the key page show the
+  ones not marked as shared everywhere), post-quantum readiness, weak algorithms,
   unreachable hosts. Each section links to the full list: the key list with a filter, or the regular
   NetBox device and VM tables with all their filters, pagination and CSV export.
 - **REST API** for everything, including approve, revoke, fetch and the exports.
@@ -300,13 +301,13 @@ Keeping it current:
 
 ## Hosts NetBox cannot reach
 
-Fetch & verify needs NetBox to reach the SSH port. For segments it cannot reach, or air-gapped ones,
+Fetch needs NetBox to reach the SSH port. For segments it cannot reach, or air-gapped ones,
 the keys come in from outside. Every way ends in the same comparison, so NetBox decides what a key
 is, whoever saw it:
 
 ```mermaid
 flowchart LR
-  F["Fetch & verify<br/>NetBox connects itself"] --> C
+  F["Fetch<br/>NetBox connects itself"] --> C
   A["Ansible playbook<br/>on a management host"] -->|scan results| C
   K["ssh-keyscan by hand<br/>one host or a whole subnet"] -->|scan results| C
   C{"compare with<br/>the keys in NetBox"}
@@ -319,7 +320,7 @@ flowchart LR
   ACT --> E["known_hosts and SSHFP export"]
 ```
 
-1. **Fetch & verify** from NetBox, as above.
+1. **Fetch** from NetBox, as above.
 2. **Ansible playbook** [`contrib/ansible/collect_host_keys.yml`](contrib/ansible/collect_host_keys.yml)
    on a management host that reaches the hosts, on its own schedule (cron, AWX, Semaphore). It runs
    `ssh-keyscan` per host, or reads the keys from the facts of Linux servers, and sends the lines as

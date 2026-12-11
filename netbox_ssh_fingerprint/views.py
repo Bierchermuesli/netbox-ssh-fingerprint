@@ -63,11 +63,13 @@ class HostKeyListView(generic.ObjectListView):
         """
         visible = HostKey.objects.restrict(request.user, 'view')
         mismatch = filtersets.HostKeyFilterSet({'mismatch': 'true'}, visible).qs.count()
+        duplicate = filtersets.HostKeyFilterSet({'duplicate': 'true'}, visible).qs.count()
         counts = dict(visible.values_list('status').annotate(n=Count('pk')).values_list('status', 'n'))
         current = request.GET.urlencode()
         quick = [
             ('Pending', 'status=pending', counts.get('pending', 0), 'yellow'),
             ('Mismatches', 'mismatch=true', mismatch, 'red'),
+            ('Duplicates', 'duplicate=true', duplicate, 'orange'),
             ('Active', 'status=active', counts.get('active', 0), 'green'),
             ('Revoked', 'status=revoked', counts.get('revoked', 0), 'gray'),
             ('All', '', sum(counts.values()), 'blue'),
@@ -94,8 +96,22 @@ class HostKeyView(generic.ObjectView):
         ],
     )
 
+    @staticmethod
+    def same_key(user, key):
+        """
+        The same key on other hosts (not revoked), and whether that is unintended: not all marked shared.
+        """
+        others = list(HostKey.objects.restrict(user, 'view')
+                      .filter(fingerprint_sha256=key.fingerprint_sha256)
+                      .exclude(status=HostKeyStatusChoices.REVOKED).exclude(key.host_filter())
+                      .select_related('device', 'virtual_machine')[:50])
+        if not others:
+            return None
+        return {'keys': others, 'unintended': not key.shared or any(not k.shared for k in others)}
+
     def get_extra_context(self, request, instance):
         return {
+            'same_key': self.same_key(request.user, instance),
             'known_hosts': exports.known_hosts(HostKey.objects.filter(pk=instance.pk), weak_keys='all'),
             'sshfp': exports.sshfp_zone(HostKey.objects.filter(pk=instance.pk), weak_keys='all'),
             'can_approve': request.user.has_perm('netbox_ssh_fingerprint.approve_hostkey'),

@@ -23,7 +23,10 @@ class HostKeyTable(PrimaryModelTable):
     bits = tables.Column(verbose_name=_('Bits'))
     weak = columns.TemplateColumn(template_code=WEAK, orderable=False, verbose_name=_('Weak'))
     fingerprint_sha256 = columns.TemplateColumn(template_code=FINGERPRINT, verbose_name=_('Fingerprint'))
-    status = columns.ChoiceFieldColumn(verbose_name=_('Status'))
+    status = columns.TemplateColumn(
+        template_code="{% with key=record %}{% include 'netbox_ssh_fingerprint/inc/key_status.html' %}{% endwith %}",
+        order_by='status', verbose_name=_('Status'),
+    )
     source = columns.ChoiceFieldColumn(verbose_name=_('Source'))
     shared = columns.BooleanColumn(verbose_name=_('Shared'))
     last_seen = columns.DateTimeColumn(verbose_name=_('Last seen'))

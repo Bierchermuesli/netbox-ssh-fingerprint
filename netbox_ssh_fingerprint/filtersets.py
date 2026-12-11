@@ -131,10 +131,15 @@ class HostKeyFilterSet(PrimaryModelFilterSet):
         return self._apply(queryset, Q(status=HostKeyStatusChoices.ACTIVE, last_seen__isnull=True), value)
 
     def filter_duplicate(self, queryset, name, value):
+        """
+        Keys on several hosts where not all are marked as shared (likely cloned images); all keys of
+        such a group, the shared ones included. Groups marked as shared everywhere are intended.
+        """
         dup = (
-            HostKey.objects.exclude(status=HostKeyStatusChoices.REVOKED)
+            HostKey.objects.exclude(status=HostKeyStatusChoices.REVOKED).order_by()
             .values('fingerprint_sha256')
-            .annotate(hosts=Count('device', distinct=True) + Count('virtual_machine', distinct=True))
-            .filter(hosts__gt=1).values('fingerprint_sha256')
+            .annotate(hosts=Count('device', distinct=True) + Count('virtual_machine', distinct=True),
+                      unshared=Count('pk', filter=Q(shared=False)))
+            .filter(hosts__gt=1, unshared__gt=0).values('fingerprint_sha256')
         )
         return self._apply(queryset, Q(fingerprint_sha256__in=dup) & ~Q(status=HostKeyStatusChoices.REVOKED), value)
