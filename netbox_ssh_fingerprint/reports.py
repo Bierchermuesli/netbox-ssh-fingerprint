@@ -136,24 +136,44 @@ def weak_keys(user):
     return qs.count(), sorted(by_type.items(), key=lambda x: -x[1]), list(qs[:LIMIT])
 
 
-def duplicates(user):
-    """
-    The same key on more than one host. Shared keys (HA pairs, VIPs) are listed but marked as intended.
-    """
-    qs = HostKey.objects.restrict(user, 'view').exclude(status=HostKeyStatusChoices.REVOKED)
-    groups = (
-        qs.values('fingerprint_sha256', 'key_type')
+def _duplicate_keys(user):
+    return HostKey.objects.restrict(user, 'view').exclude(status=HostKeyStatusChoices.REVOKED)
+
+
+def _duplicate_group_qs(keys):
+    return (
+        keys.values('fingerprint_sha256', 'key_type')
         .annotate(hosts=Count('device', distinct=True) + Count('virtual_machine', distinct=True),
-                  unshared=Count('pk', filter=Q(shared=False)))
+                  unshared=Count('pk', filter=Q(shared=False)),
+                  pending=Count('pk', filter=Q(status=HostKeyStatusChoices.PENDING)))
         .filter(hosts__gt=1)
         .order_by('-hosts', 'fingerprint_sha256')
     )
-    rows = []
-    for group in groups[:LIMIT]:
-        keys = list(qs.filter(fingerprint_sha256=group['fingerprint_sha256']).select_related(
-            'device', 'virtual_machine'))
-        rows.append({**group, 'intended': group['unshared'] == 0, 'keys': keys})
-    return groups.filter(unshared__gt=0).count(), rows
+
+
+def duplicate_groups(user, open_only=False, limit=None):
+    """
+    The same key on more than one host, one entry per fingerprint, largest groups first.
+    Shared keys (HA pairs, VIPs) are included but marked as intended unless open_only.
+    """
+    qs = _duplicate_keys(user)
+    groups = _duplicate_group_qs(qs)
+    if open_only:
+        groups = groups.filter(unshared__gt=0)
+    groups = list(groups[:limit] if limit else groups)
+    keys = {}
+    for key in qs.filter(fingerprint_sha256__in=[g['fingerprint_sha256'] for g in groups]).select_related(
+            'device', 'virtual_machine').order_by('device__name', 'virtual_machine__name', 'endpoint'):
+        keys.setdefault(key.fingerprint_sha256, []).append(key)
+    return [{**g, 'intended': g['unshared'] == 0, 'keys': keys.get(g['fingerprint_sha256'], [])} for g in groups]
+
+
+def duplicates(user):
+    """
+    Count of unintended duplicate groups, and the largest groups for the report card.
+    """
+    count = _duplicate_group_qs(_duplicate_keys(user)).filter(unshared__gt=0).count()
+    return count, duplicate_groups(user, limit=LIMIT)
 
 
 def _host_counts(user, kind, algorithm=None):
