@@ -10,6 +10,7 @@ urlpatterns = [
     path('known-hosts/', views.KnownHostsView.as_view(), name='known_hosts'),
     path('sshfp/', views.SSHFPView.as_view(), name='sshfp'),
     path('report/', views.ReportView.as_view(), name='report'),
+    path('duplicates/', views.DuplicatesView.as_view(), name='duplicates'),
     path('scan-runs/', views.ScanRunsView.as_view(), name='scan_runs'),
     path('report/<str:model>/<str:kind>/', views.HostReportListView.as_view(), name='report_hosts'),
     path('report/<str:model>/<str:kind>/fetch/', views.BulkFetchView.as_view(), name='report_hosts_fetch'),

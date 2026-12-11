@@ -1,0 +1,63 @@
+{% extends 'generic/_base.html' %}
+{% load i18n helpers %}
+
+{% block title %}{% trans "Duplicate keys" %}{% endblock %}
+
+{% block controls %}
+  <div class="btn-list">
+    <a href="?" class="btn {% if not show_all %}btn-primary{% else %}btn-outline-secondary{% endif %}">{% trans "Open" %}</a>
+    <a href="?show=all" class="btn {% if show_all %}btn-primary{% else %}btn-outline-secondary{% endif %}">{% trans "All, shared included" %}</a>
+  </div>
+{% endblock %}
+
+{% block content %}
+<div class="text-muted small mb-3">
+  {% trans "The same key on several hosts. Intended for HA pairs and VIPs: mark these as shared. Otherwise usually a cloned VM image whose host keys were never regenerated: generate new keys on those hosts." %}
+</div>
+{% for group in groups %}
+  <div class="card">
+    <div class="card-header d-flex flex-wrap align-items-center gap-2">
+      <span class="font-monospace small" style="word-break: break-all">{{ group.key_type }} {{ group.fingerprint_sha256 }}</span>
+      <span class="badge text-bg-blue">{% blocktrans count n=group.hosts %}{{ n }} host{% plural %}{{ n }} hosts{% endblocktrans %}</span>
+      {% if group.intended %}<span class="badge text-bg-gray">shared</span>{% else %}<span class="badge text-bg-orange">{% trans "unintended" %}</span>{% endif %}
+      <div class="ms-auto btn-list">
+        {% with first=group.keys.0 %}
+          {% if not group.intended and can_change and first %}
+            <form method="post" action="{% url 'plugins:netbox_ssh_fingerprint:hostkey_mark_shared' pk=first.pk %}">
+              {% csrf_token %}<input type="hidden" name="return_url" value="{{ request.get_full_path }}">
+              <button type="submit" class="btn btn-sm btn-outline-secondary" title="{% trans 'Intended: HA pair or VIP' %}">
+                <i class="mdi mdi-link-variant"></i> {% blocktrans with n=group.hosts %}Mark as shared on all {{ n }} hosts{% endblocktrans %}
+              </button>
+            </form>
+          {% endif %}
+          {% if group.pending > 1 and can_approve and can_change and first %}
+            <form method="post" action="{% url 'plugins:netbox_ssh_fingerprint:hostkey_approve_shared' pk=first.pk %}">
+              {% csrf_token %}<input type="hidden" name="return_url" value="{{ request.get_full_path }}">
+              <button type="submit" class="btn btn-sm btn-green" title="{% trans 'Marks the key as shared and approves it on every host where it is pending' %}">
+                <i class="mdi mdi-check-decagram"></i> {% blocktrans with n=group.pending %}Approve as shared on {{ n }} hosts{% endblocktrans %}
+              </button>
+            </form>
+          {% endif %}
+        {% endwith %}
+      </div>
+    </div>
+    <table class="table table-hover mb-0">
+      <thead><tr><th>{% trans "Host" %}</th><th>{% trans "Endpoint" %}</th><th>{% trans "Status" %}</th><th>{% trans "Shared" %}</th><th>{% trans "Last seen" %}</th><th></th></tr></thead>
+      {% for key in group.keys %}
+        <tr>
+          <td><a href="{{ key.host.get_absolute_url }}">{{ key.host }}</a></td>
+          <td>{% if key.endpoint == 'oob' %}<span class="badge text-bg-blue">OOB</span>{% else %}{{ key.get_endpoint_display }}{% endif %}</td>
+          <td>{% include 'netbox_ssh_fingerprint/inc/key_status.html' %}</td>
+          <td>{% checkmark key.shared %}</td>
+          <td>{{ key.last_seen|isodatetime|placeholder }}</td>
+          <td class="text-end"><a href="{{ key.get_absolute_url }}" class="small">{% trans "key" %}</a></td>
+        </tr>
+      {% endfor %}
+    </table>
+  </div>
+{% empty %}
+  <div class="alert alert-success">
+    {% if show_all %}{% trans "No key is on more than one host." %}{% else %}{% trans "No open duplicates: every key on several hosts is marked as shared." %}{% endif %}
+  </div>
+{% endfor %}
+{% endblock %}

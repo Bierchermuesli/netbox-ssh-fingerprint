@@ -187,10 +187,20 @@ try:
         body = c.get(pair[0].get_absolute_url()).content.decode()
         check('Approve as shared on 2 hosts' in body and 'Mark as shared on all 2 hosts' in body,
               'pending pair shows mark shared and approve as shared')
-        r = c.post(f'/plugins/ssh-fingerprint/host-keys/{pair[0].pk}/approve-shared/')
+        dup = c.get('/plugins/ssh-fingerprint/duplicates/').content.decode()
+        block = dup[dup.index(pair[0].fingerprint_sha256):] if pair[0].fingerprint_sha256 in dup else ''
+        check('ha-a' in block and 'ha-b' in block and 'Approve as shared on 2 hosts' in block,
+              'duplicates page groups the pair under its fingerprint with the actions')
+        r = c.post(f'/plugins/ssh-fingerprint/host-keys/{pair[0].pk}/approve-shared/',
+                   {'return_url': '/plugins/ssh-fingerprint/duplicates/'})
         states = sorted((k.status, k.shared) for k in HostKey.objects.filter(pk__in=[k.pk for k in pair]))
-        check(r.status_code == 302 and states == [('active', True), ('active', True)],
-              f'approve as shared: both active and shared ({states})')
+        check(r.status_code == 302 and r['Location'] == '/plugins/ssh-fingerprint/duplicates/'
+              and states == [('active', True), ('active', True)],
+              f'approve as shared: both active and shared, back to the duplicates page ({states})')
+        dup = c.get('/plugins/ssh-fingerprint/duplicates/').content.decode()
+        dup_all = c.get('/plugins/ssh-fingerprint/duplicates/?show=all').content.decode()
+        check(pair[0].fingerprint_sha256 not in dup and pair[0].fingerprint_sha256 in dup_all,
+              'shared pair leaves the open duplicates, stays under all')
         r = c.get('/plugins/ssh-fingerprint/report/devices/no-pq/?export=table')
         check(r.status_code == 200 and 'sw-thun-01' in r.content.decode(), 'report host list exports CSV')
         r = c.get('/plugins/ssh-fingerprint/host-keys/')

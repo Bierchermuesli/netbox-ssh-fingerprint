@@ -132,7 +132,8 @@ class HostKeyView(generic.ObjectView):
         pending = [key] if key.status == HostKeyStatusChoices.PENDING else others
         active = others[0] if key.status == HostKeyStatusChoices.PENDING else key
         scan = EndpointScan.objects.filter(key.host_filter(), endpoint=key.endpoint).first()
-        return {'active': active, 'pending': pending, 'scan': scan, 'is_pending': key.status != 'active'}
+        return {'active': active, 'pending': pending, 'keys': [active, *pending], 'scan': scan,
+                'is_pending': key.status != 'active'}
 
     def get_extra_context(self, request, instance):
         return {
@@ -308,6 +309,16 @@ def _post_action(request, func, success):
     return result
 
 
+def _redirect_back(request, default):
+    """
+    Back to the page the form came from (return_url), if it is on this site.
+    """
+    return_url = request.POST.get('return_url', '')
+    if url_has_allowed_host_and_scheme(return_url, allowed_hosts={request.get_host()}):
+        return redirect(return_url)
+    return redirect(default)
+
+
 @register_model_view(HostKey, 'approve')
 class HostKeyApproveView(LoginRequiredMixin, View):
     def post(self, request, pk):
@@ -323,7 +334,7 @@ class HostKeyMarkSharedView(LoginRequiredMixin, View):
         key = get_object_or_404(HostKey.objects.restrict(request.user, 'view'), pk=pk)
         _post_action(request, lambda: actions.mark_shared(key, request.user),
                      lambda n: f'Marked the key as shared on all hosts ({n} changed)')
-        return redirect(key.get_absolute_url())
+        return _redirect_back(request, key.get_absolute_url())
 
 
 @register_model_view(HostKey, 'approve_shared', path='approve-shared')
@@ -332,7 +343,7 @@ class HostKeyApproveSharedView(LoginRequiredMixin, View):
         key = get_object_or_404(HostKey.objects.restrict(request.user, 'view'), pk=pk)
         _post_action(request, lambda: actions.approve_shared(key, request.user),
                      lambda r: f'Approved the shared key on {len(r)} host(s)')
-        return redirect(key.get_absolute_url())
+        return _redirect_back(request, key.get_absolute_url())
 
 
 @register_model_view(HostKey, 'revoke')
@@ -531,6 +542,22 @@ class BulkFetchView(LoginRequiredMixin, View):
             return redirect(back)
         messages.success(request, f'Fetching {len(hosts)} host(s) in the background.')
         return redirect(job.get_absolute_url())
+
+
+class DuplicatesView(LoginRequiredMixin, View):
+    """
+    Keys found on more than one host, one block per fingerprint, with the shared actions.
+    """
+    def get(self, request):
+        if not request.user.has_perm('netbox_ssh_fingerprint.view_hostkey'):
+            raise PermissionDenied
+        show_all = request.GET.get('show') == 'all'
+        return render(request, 'netbox_ssh_fingerprint/duplicates.html', {
+            'groups': reports.duplicate_groups(request.user, open_only=not show_all),
+            'show_all': show_all,
+            'can_change': request.user.has_perm('netbox_ssh_fingerprint.change_hostkey'),
+            'can_approve': request.user.has_perm('netbox_ssh_fingerprint.approve_hostkey'),
+        })
 
 
 class ReportView(LoginRequiredMixin, View):

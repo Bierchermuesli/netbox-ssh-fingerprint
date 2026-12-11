@@ -22,6 +22,13 @@ menu = PluginMenu(
     label=_('SSH Fingerprint'),
     icon_class='mdi mdi-key-chain-variant',
     groups=(
+        (_('Overview'), (
+            PluginMenuItem(
+                link='plugins:netbox_ssh_fingerprint:report',
+                link_text=_('Report overview'),
+                permissions=['netbox_ssh_fingerprint.view_hostkey'],
+            ),
+        )),
         (_('Host Keys'), (
             PluginMenuItem(
                 link='plugins:netbox_ssh_fingerprint:hostkey_list',
@@ -41,10 +48,12 @@ menu = PluginMenu(
             pending,
             mismatches,
             PluginMenuItem(
-                link='plugins:netbox_ssh_fingerprint:report',
-                link_text=_('Report'),
+                link='plugins:netbox_ssh_fingerprint:duplicates',
+                link_text=_('Duplicates'),
                 permissions=['netbox_ssh_fingerprint.view_hostkey'],
             ),
+        )),
+        (_('Operations'), (
             PluginMenuItem(
                 link='plugins:netbox_ssh_fingerprint:scan_runs',
                 link_text=_('Scan runs'),
