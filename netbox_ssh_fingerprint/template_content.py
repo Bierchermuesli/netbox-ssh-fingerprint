@@ -28,6 +28,20 @@ def keyscan_commands(host, active):
     return commands
 
 
+def mark_mismatches(keys):
+    """
+    Set .mismatch on pending keys that differ from the active key of their slot (endpoint and type),
+    and .challenged on active keys with such a pending key.
+    """
+    active = {(k.endpoint, k.key_type) for k in keys if k.status == HostKeyStatusChoices.ACTIVE}
+    pending = {(k.endpoint, k.key_type) for k in keys if k.status == HostKeyStatusChoices.PENDING}
+    for key in keys:
+        slot = (key.endpoint, key.key_type)
+        key.mismatch = key.status == HostKeyStatusChoices.PENDING and slot in active
+        key.challenged = key.status == HostKeyStatusChoices.ACTIVE and slot in pending
+    return keys
+
+
 class HostKeysCard(PluginTemplateExtension):
     """
     On device and VM pages: the host keys, the latest scan and the fetch button.
@@ -40,8 +54,9 @@ class HostKeysCard(PluginTemplateExtension):
             return ''
         host = self.context['object']
         host_field = 'device' if host._meta.model_name == 'device' else 'virtual_machine'
+        # Keys of one slot (endpoint and type) together, the active one first, so a mismatch sits under it
         keys = HostKey.objects.restrict(user, 'view').filter(**{host_field: host}).order_by(
-            'endpoint', 'status', 'key_type')
+            'endpoint', 'key_type', 'status')
         vc = getattr(host, 'virtual_chassis', None)
         if vc and vc.master_id and vc.master_id != host.pk and not keys.exists():
             # A stack answers SSH as one host; its keys are recorded on the master
@@ -49,6 +64,7 @@ class HostKeysCard(PluginTemplateExtension):
         if not in_scope(host) and not keys.exists():
             return ''
         active = keys.filter(status=HostKeyStatusChoices.ACTIVE)
+        keys = mark_mismatches(list(keys))
         return self.render('netbox_ssh_fingerprint/host_card.html', {
             'keyscan': keyscan_commands(host, active),
             'host': host,

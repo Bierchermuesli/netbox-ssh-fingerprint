@@ -24,11 +24,13 @@
         <tr><th>{% trans "Type" %}</th><th>{% trans "Fingerprint" %}</th><th>{% trans "Status" %}</th><th>{% trans "Seen" %}</th></tr>
       </thead>
       {% for key in keys %}
-        <tr>
+        <tr{% if key.mismatch or key.challenged %} class="table-warning"{% endif %}>
           <td class="text-nowrap">
             {{ key.key_type }}{% if key.endpoint == 'oob' %} <span class="badge text-bg-blue">OOB</span>{% endif %}
             {% if key.weak %}<span class="badge text-bg-red" title="{{ key.bits }} bits">weak</span>{% endif %}
             {% if key.shared %}<span class="badge text-bg-gray">shared</span>{% endif %}
+            {% if key.mismatch %}<span class="badge text-bg-red" title="{% trans 'Differs from the active key of this type: compare before approving' %}">mismatch</span>{% endif %}
+            {% if key.challenged %}<span class="badge text-bg-orange" title="{% trans 'The host now presents a different key of this type (pending)' %}">challenged</span>{% endif %}
           </td>
           <td class="font-monospace small text-break"><a href="{{ key.get_absolute_url }}">{{ key.fingerprint_sha256 }}</a></td>
           <td>{% include 'netbox_ssh_fingerprint/inc/key_status.html' %}</td>
