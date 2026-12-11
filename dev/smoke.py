@@ -575,6 +575,19 @@ try:
         ntoken.save()
         r = Client(HTTP_AUTHORIZATION=f'Token {ntoken.token}').get('/api/plugins/ssh-fingerprint/metrics/')
         check(r.status_code == 403, f'metrics need the view permission ({r.status_code})')
+        open_config = settings.PLUGINS_CONFIG['netbox_ssh_fingerprint']
+        open_config['metrics_cache_seconds'] = 0
+        r = Client().get('/plugins/ssh-fingerprint/metrics/')
+        body = r.content.decode()
+        check(r.status_code == 200 and metric(body, 'host_keys{') == total and 'lab-ssh' not in body,
+              f'open metrics: all keys without login, no host names ({r.status_code}, {metric(body, "host_keys{")})')
+        open_config['metrics_token'] = 's3cret'
+        try:
+            denied = Client().get('/plugins/ssh-fingerprint/metrics/').status_code
+            allowed = Client(HTTP_AUTHORIZATION='Bearer s3cret').get('/plugins/ssh-fingerprint/metrics/').status_code
+            check(denied == 403 and allowed == 200, f'open metrics with metrics_token ({denied}, {allowed})')
+        finally:
+            open_config['metrics_token'] = ''
 
         raise Rollback
 except Rollback:

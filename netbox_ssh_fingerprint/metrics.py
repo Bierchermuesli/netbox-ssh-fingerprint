@@ -1,8 +1,14 @@
 """
-Prometheus metrics of the host keys and scans, computed at scrape time from the database, limited to
-what the requesting user may view. Served by the plugin's API (with a token) rather than NetBox's
-/metrics: that one has no authentication, and in multi-process mode it ignores custom collectors.
+Prometheus metrics of the host keys and scans, computed at scrape time from the database, so every pod
+and process gives the same numbers. Not in NetBox's /metrics, which in multi-process mode ignores custom
+collectors. Two endpoints:
+
+- /plugins/ssh-fingerprint/metrics/: all hosts, for scraping the pod directly. Open unless metrics_token
+  is set (then "Authorization: Bearer <token>"); counts only, no host names. Cached metrics_cache_seconds.
+- /api/plugins/ssh-fingerprint/metrics/: limited to what the API token's user may view.
 """
+import time
+
 from datetime import timedelta
 
 from django.db.models import Count, Exists, OuterRef, Q
@@ -14,7 +20,7 @@ from .choices import HostKeyStatusChoices
 from .filtersets import HostKeyFilterSet
 from .models import WEAK_Q, EndpointScan, HostKey
 from .probe import SIGNATURE_INVALID
-from .reports import hosts_without_key, scans_in_scope
+from .reports import EVERYTHING, hosts_without_key, scans_in_scope, visible
 
 PREFIX = 'netbox_ssh'
 RESCAN_JOB = 'Rescan SSH host keys'
@@ -31,7 +37,7 @@ def collect(user):
             family.add_metric(list(label_values), value)
         metrics.append(family)
 
-    keys = HostKey.objects.restrict(user, 'view')
+    keys = visible(HostKey.objects, user)
     active = keys.filter(status=HostKeyStatusChoices.ACTIVE)
     rows = keys.order_by().values_list('status', 'key_type', 'endpoint').annotate(n=Count('pk'))
     gauge('host_keys', 'Host keys by status, key type and endpoint', ('status', 'key_type', 'endpoint'),
@@ -110,3 +116,18 @@ def render(user):
     registry = CollectorRegistry(auto_describe=False)
     registry.register(_Collector())
     return generate_latest(registry), CONTENT_TYPE_LATEST
+
+
+_cache = {'until': 0.0, 'body': None}
+
+
+def render_all():
+    """
+    The metrics of all hosts for the open endpoint, cached so frequent scrapes do not load the database.
+    """
+    seconds = get_plugin_config('netbox_ssh_fingerprint', 'metrics_cache_seconds') or 0
+    now = time.monotonic()
+    if _cache['body'] is None or now >= _cache['until']:
+        _cache['body'] = render(EVERYTHING)
+        _cache['until'] = now + seconds
+    return _cache['body']

@@ -29,6 +29,17 @@ HOST_KINDS = {
 }
 
 
+# For the open metrics endpoint: every object, no user to restrict to
+EVERYTHING = object()
+
+
+def visible(queryset, user):
+    """
+    The objects the user may view; all of them for EVERYTHING.
+    """
+    return queryset.all() if user is EVERYTHING else queryset.restrict(user, 'view')
+
+
 def host_list_config(name):
     """
     NetBox's own filterset, filter form and table for the host lists of the report.
@@ -84,7 +95,7 @@ def hosts_without_key(user):
         active = HostKey.objects.filter(
             **{field: OuterRef('pk')}, endpoint=HostKeyEndpointChoices.HOST, status=HostKeyStatusChoices.ACTIVE,
         )
-        qs = model.objects.restrict(user, 'view').filter(
+        qs = visible(model.objects, user).filter(
             Q(primary_ip4__isnull=False) | Q(primary_ip6__isnull=False), scope_filter(model),
         ).exclude(Exists(active)).order_by('name')
         if model is Device:  # stack members are covered by the master's keys
@@ -205,8 +216,8 @@ def scans_in_scope(user):
     """
     Scan results of the hosts the user may view and the role and platform rules cover.
     """
-    device_ids = Device.objects.restrict(user, 'view').filter(scope_filter(Device)).values('pk')
-    vm_ids = VirtualMachine.objects.restrict(user, 'view').filter(scope_filter(VirtualMachine)).values('pk')
+    device_ids = visible(Device.objects, user).filter(scope_filter(Device)).values('pk')
+    vm_ids = visible(VirtualMachine.objects, user).filter(scope_filter(VirtualMachine)).values('pk')
     return EndpointScan.objects.filter(Q(device__in=device_ids) | Q(virtual_machine__in=vm_ids))
 
 

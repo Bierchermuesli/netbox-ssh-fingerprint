@@ -43,6 +43,10 @@ class SSHFingerprintConfig(PluginConfig):
         'rescan_user': '',
         # Hosts scanned at the same time by the rescan and the bulk fetch
         'scan_workers': 16,
+        # /plugins/ssh-fingerprint/metrics/ (all hosts, counts only): open unless a token is set, then
+        # "Authorization: Bearer <token>"; cached this many seconds
+        'metrics_token': '',
+        'metrics_cache_seconds': 60,
         # Host statuses for which the first key of each type is accepted without approval
         'auto_accept_statuses': ['planned', 'staged'],
     }
