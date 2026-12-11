@@ -107,7 +107,13 @@ class HostKeyView(generic.ObjectView):
                       .select_related('device', 'virtual_machine')[:50])
         if not others:
             return None
-        return {'keys': others, 'unintended': not key.shared or any(not k.shared for k in others)}
+        group = [key, *others]
+        return {
+            'keys': others,
+            'unintended': any(not k.shared for k in group),
+            'pending': sum(k.status == HostKeyStatusChoices.PENDING for k in group),
+            'hosts': len(group),
+        }
 
     def get_extra_context(self, request, instance):
         return {
@@ -288,6 +294,24 @@ class HostKeyApproveView(LoginRequiredMixin, View):
         key = get_object_or_404(HostKey.objects.restrict(request.user, 'view'), pk=pk)
         _post_action(request, lambda: actions.approve(key, request.user), lambda r: (
             f'Approved {key.key_type} key' + (f', revoked {len(r[1])} previous key(s)' if r[1] else '')))
+        return redirect(key.get_absolute_url())
+
+
+@register_model_view(HostKey, 'mark_shared', path='mark-shared')
+class HostKeyMarkSharedView(LoginRequiredMixin, View):
+    def post(self, request, pk):
+        key = get_object_or_404(HostKey.objects.restrict(request.user, 'view'), pk=pk)
+        _post_action(request, lambda: actions.mark_shared(key, request.user),
+                     lambda n: f'Marked the key as shared on all hosts ({n} changed)')
+        return redirect(key.get_absolute_url())
+
+
+@register_model_view(HostKey, 'approve_shared', path='approve-shared')
+class HostKeyApproveSharedView(LoginRequiredMixin, View):
+    def post(self, request, pk):
+        key = get_object_or_404(HostKey.objects.restrict(request.user, 'view'), pk=pk)
+        _post_action(request, lambda: actions.approve_shared(key, request.user),
+                     lambda r: f'Approved the shared key on {len(r)} host(s)')
         return redirect(key.get_absolute_url())
 
 

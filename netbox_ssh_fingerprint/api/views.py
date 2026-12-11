@@ -69,6 +69,24 @@ class HostKeyViewSet(NetBoxModelViewSet):
         })
 
     @extend_schema(request=None, responses=HostKeySerializer)
+    @action(detail=True, methods=['post'], url_path='mark-shared')
+    def mark_shared(self, request, pk):
+        """
+        Mark this key as shared on every host that has it (HA pair, VIP).
+        """
+        key = self.get_object()
+        _run(lambda: actions.mark_shared(key, request.user))
+        key.refresh_from_db()
+        return Response(self.get_serializer(key).data)
+
+    @action(detail=True, methods=['post'], url_path='approve-shared')
+    def approve_shared(self, request, pk):
+        """
+        Mark this key as shared and approve it on every host where it is pending.
+        """
+        keys = _run(lambda: actions.approve_shared(self.get_object(), request.user))
+        return Response(self.get_serializer(keys, many=True).data)
+
     @action(detail=True, methods=['post'])
     def revoke(self, request, pk):
         key = _run(lambda: actions.revoke(self.get_object(), request.user))

@@ -21,6 +21,24 @@
             </li>
           {% endfor %}
         </ul>
+        <div class="btn-list mt-2">
+          {% if same_key.unintended and can_change %}
+            <form method="post" action="{% url 'plugins:netbox_ssh_fingerprint:hostkey_mark_shared' pk=object.pk %}">
+              {% csrf_token %}
+              <button type="submit" class="btn btn-sm btn-outline-secondary" title="{% trans 'Intended: HA pair or VIP' %}">
+                <i class="mdi mdi-link-variant"></i> {% blocktrans with n=same_key.hosts %}Mark as shared on all {{ n }} hosts{% endblocktrans %}
+              </button>
+            </form>
+          {% endif %}
+          {% if same_key.pending > 1 and can_approve and can_change %}
+            <form method="post" action="{% url 'plugins:netbox_ssh_fingerprint:hostkey_approve_shared' pk=object.pk %}">
+              {% csrf_token %}
+              <button type="submit" class="btn btn-sm btn-green" title="{% trans 'Marks the key as shared and approves it on every host where it is pending' %}">
+                <i class="mdi mdi-check-decagram"></i> {% blocktrans with n=same_key.pending %}Approve as shared on {{ n }} hosts{% endblocktrans %}
+              </button>
+            </form>
+          {% endif %}
+        </div>
       </div>
     {% endif %}
     <div class="mb-1 text-muted small">{% trans "Public key" %}</div>

@@ -166,6 +166,21 @@ try:
               'key page lists the other hosts with the same key (clone warning, shared info)')
         body = c.get('/plugins/ssh-fingerprint/host-keys/').content.decode()
         check('Duplicates <span' in body, 'key list has a Duplicates quick filter')
+
+        # Same key on two new hosts (HA pair): mark shared and approve in one step
+        pair_key = 'AAAAC3NzaC1lZDI1NTE5AAAAIHX3rgPNqLbv2i0SQNCXfx3PLApFts7iij5r78vIMjWW'
+        pair = []
+        for name in ('ha-a', 'ha-b'):
+            host = Device.objects.create(name=name, site=lab.site, role=lab.role, device_type=lab.device_type)
+            pair.append(HostKey.objects.create(device=host, key_type='ssh-ed25519', public_key=pair_key,
+                                               status='pending', source='scan'))
+        body = c.get(pair[0].get_absolute_url()).content.decode()
+        check('Approve as shared on 2 hosts' in body and 'Mark as shared on all 2 hosts' in body,
+              'pending pair shows mark shared and approve as shared')
+        r = c.post(f'/plugins/ssh-fingerprint/host-keys/{pair[0].pk}/approve-shared/')
+        states = sorted((k.status, k.shared) for k in HostKey.objects.filter(pk__in=[k.pk for k in pair]))
+        check(r.status_code == 302 and states == [('active', True), ('active', True)],
+              f'approve as shared: both active and shared ({states})')
         r = c.get('/plugins/ssh-fingerprint/report/devices/no-pq/?export=table')
         check(r.status_code == 200 and 'sw-thun-01' in r.content.decode(), 'report host list exports CSV')
         r = c.get('/plugins/ssh-fingerprint/host-keys/')
@@ -283,6 +298,10 @@ try:
         token = Token(user=admin, version=1)
         token.save()
         api = Client(HTTP_AUTHORIZATION=f'Token {token.token}')
+        clones = list(HostKey.objects.filter(virtual_machine__name__startswith='vm-clone').exclude(status='revoked'))
+        r = api.post(f'/api/plugins/ssh-fingerprint/host-keys/{clones[0].pk}/mark-shared/')
+        check(r.status_code == 200 and all(k.shared for k in HostKey.objects.filter(pk__in=[k.pk for k in clones])),
+              f'API mark-shared marks the key on all hosts ({r.status_code})')
         r = api.get('/api/plugins/ssh-fingerprint/host-keys/?weak=true')
         check(r.status_code == 200 and r.json()['count'] > 0, f'API list weak keys ({r.json().get("count")})')
         pending = HostKey.objects.filter(status='pending', device__name='lab-ssh-7').first()
