@@ -125,6 +125,23 @@ def bulk_approve(keys, user, include_mismatches=False):
     return groups, approved, errors
 
 
+def host_pending(host, user):
+    """
+    The pending keys of a host the user may view, all endpoints.
+    """
+    field = 'device' if host._meta.model_name == 'device' else 'virtual_machine'
+    return list(HostKey.objects.restrict(user, 'view').filter(
+        **{field: host}, status=HostKeyStatusChoices.PENDING).select_related('device', 'virtual_machine'))
+
+
+def approve_host(host, user):
+    """
+    Approve the new pending keys of a host in one step (typically all types after the first fetch).
+    Mismatches and several pending keys for one slot are left for a separate decision.
+    """
+    return bulk_approve(host_pending(host, user), user)
+
+
 @transaction.atomic
 def revoke(key, user):
     require(user, CHANGE_PERMISSION, key, 'Revoking host keys requires the change permission.')
