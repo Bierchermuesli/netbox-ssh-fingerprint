@@ -9,14 +9,15 @@ from django.db.models import Count
 from django.http import Http404, HttpResponse, HttpResponseNotModified
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
-from django.utils.http import url_has_allowed_host_and_scheme
+from django.utils.html import format_html
+from django.utils.http import url_has_allowed_host_and_scheme, urlencode
 from django.utils.translation import gettext_lazy as _
 from django.views import View
 
 from dcim.models import Device
 from extras.ui.panels import CustomFieldsPanel, TagsPanel
 from netbox.ui import attrs, layout, panels
-from netbox.object_actions import BulkExport
+from netbox.object_actions import BulkExport, ObjectAction
 from netbox.views import generic
 from utilities.views import register_model_view
 from virtualization.models import VirtualMachine
@@ -395,13 +396,35 @@ class SSHFPView(LoginRequiredMixin, View):
                              'sshfp.zone')
 
 
+class FetchSelected(ObjectAction):
+    """
+    "Fetch selected" under a report list: posts the checked rows (or "select all") to BulkFetchView.
+    """
+    name = 'fetch_selected'
+    label = _('Fetch selected')
+    multi = True
+
+    @classmethod
+    def render(cls, context, model, **kwargs):
+        if not context.get('can_fetch'):
+            return ''
+        request = context['request']
+        url = reverse('plugins:netbox_ssh_fingerprint:report_hosts_fetch', kwargs=request.resolver_match.kwargs)
+        if request.GET:
+            url += f'?{urlencode(request.GET, doseq=True)}'
+        return format_html(
+            '<button type="submit" formaction="{}" class="btn btn-primary">'
+            '<i class="mdi mdi-key-chain"></i> {}</button>', url, cls.label,
+        )
+
+
 class HostReportListView(generic.ObjectListView):
     """
     The regular NetBox device or VM table, limited to the hosts of one report section, with all the
     usual filters, pagination and export.
     """
     template_name = 'netbox_ssh_fingerprint/host_report_list.html'
-    actions = (BulkExport,)
+    actions = (BulkExport, FetchSelected)
 
     def dispatch(self, request, *args, model=None, kind=None, **kwargs):
         config = reports.host_list_config(model)
@@ -424,8 +447,8 @@ class HostReportListView(generic.ObjectListView):
 
 class BulkFetchView(LoginRequiredMixin, View):
     """
-    "Fetch these hosts" on a report list: queue one background job for the hosts the list shows,
-    with its filters, and go to the job.
+    "Fetch these hosts" / "Fetch selected" on a report list: queue one background job for the hosts the
+    list shows (with its filters), or only the checked ones, and go to the job.
     """
     def post(self, request, model, kind):
         config = reports.host_list_config(model)
@@ -433,7 +456,10 @@ class BulkFetchView(LoginRequiredMixin, View):
             raise Http404
         queryset = reports.host_kind_queryset(config['model'], kind, request.GET.get('algorithm'))
         queryset = queryset.restrict(request.user, 'view')
-        hosts = list(config['filterset'](request.GET, queryset, request=request).qs)
+        queryset = config['filterset'](request.GET, queryset, request=request).qs
+        if not request.POST.get('_all') and 'pk' in request.POST:
+            queryset = queryset.filter(pk__in=[pk for pk in request.POST.getlist('pk') if pk.isdigit()])
+        hosts = list(queryset)
         back = f'{reverse("plugins:netbox_ssh_fingerprint:report_hosts", args=[model, kind])}?{request.GET.urlencode()}'
         if not hosts:
             messages.warning(request, 'No hosts to fetch.')

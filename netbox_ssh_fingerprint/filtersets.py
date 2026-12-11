@@ -5,14 +5,21 @@ from django.db.models import Count, Exists, OuterRef, Q
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
+from dcim.choices import DeviceStatusChoices
 from dcim.models import Device, DeviceRole, Site
 from netbox.filtersets import PrimaryModelFilterSet
 from netbox.plugins import get_plugin_config
 from tenancy.models import Tenant
+from virtualization.choices import VirtualMachineStatusChoices
 from virtualization.models import VirtualMachine
 
 from .choices import HostKeyEndpointChoices, HostKeySourceChoices, HostKeyStatusChoices, KeyTypeChoices
 from .models import WEAK_Q, HostKey
+
+
+# Device and VM statuses in one list (they share most values)
+HOST_STATUS_CHOICES = list({v: label for v, label, *_ in [*DeviceStatusChoices.CHOICES,
+                                                          *VirtualMachineStatusChoices.CHOICES]}.items())
 
 
 class HostKeyFilterSet(PrimaryModelFilterSet):
@@ -50,6 +57,9 @@ class HostKeyFilterSet(PrimaryModelFilterSet):
         label=_('Device or VM role (slug)'),
     )
     host_tag = django_filters.CharFilter(method='filter_host_tag', label=_('Tag of the device or VM (slug)'))
+    host_status = django_filters.MultipleChoiceFilter(
+        choices=lambda: HOST_STATUS_CHOICES, method='filter_host_status', label=_('Status of the device or VM'),
+    )
     status = django_filters.MultipleChoiceFilter(choices=HostKeyStatusChoices)
     endpoint = django_filters.MultipleChoiceFilter(choices=HostKeyEndpointChoices)
     source = django_filters.MultipleChoiceFilter(choices=HostKeySourceChoices)
@@ -85,6 +95,11 @@ class HostKeyFilterSet(PrimaryModelFilterSet):
             return queryset
         attr = self._HOST_FIELDS[name]
         return queryset.filter(Q(**{f'device__{attr}__in': value}) | Q(**{f'virtual_machine__{attr}__in': value}))
+
+    def filter_host_status(self, queryset, name, value):
+        if not value:
+            return queryset
+        return queryset.filter(Q(device__status__in=value) | Q(virtual_machine__status__in=value))
 
     def filter_host_tag(self, queryset, name, value):
         if not value:

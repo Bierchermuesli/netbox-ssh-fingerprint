@@ -14,6 +14,7 @@ from utilities.forms.rendering import FieldSet, TabbedGroups
 from virtualization.models import VirtualMachine
 
 from .choices import HostKeyEndpointChoices, HostKeySourceChoices, HostKeyStatusChoices, KeyTypeChoices
+from .filtersets import HOST_STATUS_CHOICES
 from .models import HostKey
 
 
@@ -60,11 +61,12 @@ class HostKeyFilterForm(PrimaryModelFilterSetForm):
         FieldSet('q', 'filter_id', 'tag'),
         FieldSet('status', 'key_type', 'endpoint', 'source', 'weak', 'shared', name=_('Key')),
         FieldSet('mismatch', 'stale', 'never_seen', 'duplicate', name=_('Report')),
-        FieldSet('device_id', 'virtual_machine_id', 'site_id', 'tenant_id', 'role_id', name=_('Host')),
+        FieldSet('device_id', 'virtual_machine_id', 'host_status', 'site_id', 'tenant_id', 'role_id', name=_('Host')),
         FieldSet('owner_group_id', 'owner_id', name=_('Ownership')),
     )
     selector_fields = ('filter_id', 'q', 'device_id', 'virtual_machine_id')
     status = forms.MultipleChoiceField(label=_('Status'), choices=HostKeyStatusChoices, required=False)
+    host_status = forms.MultipleChoiceField(label=_('Host status'), choices=HOST_STATUS_CHOICES, required=False)
     key_type = forms.MultipleChoiceField(label=_('Key type'), choices=KeyTypeChoices, required=False)
     endpoint = forms.MultipleChoiceField(label=_('Endpoint'), choices=HostKeyEndpointChoices, required=False)
     source = forms.MultipleChoiceField(label=_('Source'), choices=HostKeySourceChoices, required=False)
