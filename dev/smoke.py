@@ -167,6 +167,16 @@ try:
         body = c.get('/plugins/ssh-fingerprint/host-keys/').content.decode()
         check('Duplicates <span' in body, 'key list has a Duplicates quick filter')
 
+        # Mismatch: explained on the key page and marked on the host card
+        mm = HostKey.objects.get(device__name='srv-bern-03', status='pending', key_type='ssh-ed25519')
+        current = HostKey.objects.get(device__name='srv-bern-03', status='active', key_type='ssh-ed25519')
+        body = c.get(mm.get_absolute_url()).content.decode()
+        active_body = c.get(current.get_absolute_url()).content.decode()
+        card = c.get(mm.device.get_absolute_url()).content.decode()
+        check('Mismatch:' in body and current.fingerprint_sha256 in body and 'Challenged:' in active_body
+              and '>mismatch</span>' in card and '>challenged</span>' in card,
+              'mismatch: compared on the key page, marked on the card')
+
         # Same key on two new hosts (HA pair): mark shared and approve in one step
         pair_key = 'AAAAC3NzaC1lZDI1NTE5AAAAIHX3rgPNqLbv2i0SQNCXfx3PLApFts7iij5r78vIMjWW'
         pair = []

@@ -66,7 +66,7 @@
     </div></a>
   </div>
   <div class="col-sm-6 col-lg-2">
-    <a href="{{ list_url }}?duplicate=true" class="card card-sm card-link"><div class="card-body">
+    <a href="{{ list_url }}?duplicate=true&amp;sort=fingerprint_sha256" class="card card-sm card-link"><div class="card-body">
       <div class="text-muted">{% trans "Duplicate keys" %}</div>
       <div class="h1 mb-0 {% if dup_count %}text-orange{% endif %}">{{ dup_count }}</div>
     </div></a>
@@ -121,7 +121,7 @@
 
     <div class="card">
       <h2 class="card-header">{% trans "Duplicate keys" %}
-        {% if dup_count %}<div class="card-actions"><a href="{{ list_url }}?duplicate=true" class="btn btn-ghost-primary btn-sm">{% trans "Show keys" %}</a></div>{% endif %}
+        {% if dup_count %}<div class="card-actions"><a href="{{ list_url }}?duplicate=true&amp;sort=fingerprint_sha256" class="btn btn-ghost-primary btn-sm">{% trans "Show keys" %}</a></div>{% endif %}
       </h2>
       <div class="card-body text-muted small pb-0">
         {% trans "The same key on several hosts. Intended for HA pairs and VIPs (marked as shared), otherwise usually a cloned VM image whose host keys were never regenerated." %}

@@ -25,7 +25,7 @@ from virtualization.models import VirtualMachine
 from . import actions, exports, filtersets, forms, importer, reports, tables
 from .choices import HostKeyStatusChoices
 from .scan import summary
-from .models import HostKey
+from .models import EndpointScan, HostKey
 
 HOST_MODELS = {'device': Device, 'virtualmachine': VirtualMachine}
 
@@ -69,7 +69,7 @@ class HostKeyListView(generic.ObjectListView):
         quick = [
             ('Pending', 'status=pending', counts.get('pending', 0), 'yellow'),
             ('Mismatches', 'mismatch=true', mismatch, 'red'),
-            ('Duplicates', 'duplicate=true', duplicate, 'orange'),
+            ('Duplicates', 'duplicate=true&sort=fingerprint_sha256', duplicate, 'orange'),
             ('Active', 'status=active', counts.get('active', 0), 'green'),
             ('Revoked', 'status=revoked', counts.get('revoked', 0), 'gray'),
             ('All', '', sum(counts.values()), 'blue'),
@@ -115,8 +115,28 @@ class HostKeyView(generic.ObjectView):
             'hosts': len(group),
         }
 
+    @staticmethod
+    def mismatch(user, key):
+        """
+        A pending key next to the active key of its slot, or an active key with a pending one: both keys
+        and the last scan of the endpoint, to compare before approving.
+        """
+        if key.status not in (HostKeyStatusChoices.PENDING, HostKeyStatusChoices.ACTIVE):
+            return None
+        other_status = (HostKeyStatusChoices.ACTIVE if key.status == HostKeyStatusChoices.PENDING
+                        else HostKeyStatusChoices.PENDING)
+        others = list(HostKey.objects.restrict(user, 'view').filter(
+            pk__in=key.same_slot().filter(status=other_status).values('pk')).order_by('-created'))
+        if not others:
+            return None
+        pending = [key] if key.status == HostKeyStatusChoices.PENDING else others
+        active = others[0] if key.status == HostKeyStatusChoices.PENDING else key
+        scan = EndpointScan.objects.filter(key.host_filter(), endpoint=key.endpoint).first()
+        return {'active': active, 'pending': pending, 'scan': scan, 'is_pending': key.status != 'active'}
+
     def get_extra_context(self, request, instance):
         return {
+            'mismatch': self.mismatch(request.user, instance),
             'same_key': self.same_key(request.user, instance),
             'known_hosts': exports.known_hosts(HostKey.objects.filter(pk=instance.pk), weak_keys='all'),
             'sshfp': exports.sshfp_zone(HostKey.objects.filter(pk=instance.pk), weak_keys='all'),
