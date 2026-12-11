@@ -76,6 +76,10 @@ services:
     <<: *sshd
     image: alpine:3.7
     networks: {default: {ipv4_address: 192.168.250.13}}
+  ssh-pq:  # OpenSSH 10.6+: ssh-mldsa44-ed25519 post-quantum host key (Alpine edge, not a lab host in the seed)
+    <<: *sshd
+    image: alpine:edge
+    networks: {default: {ipv4_address: 192.168.250.14}}
 
   seed:
     <<: *netbox

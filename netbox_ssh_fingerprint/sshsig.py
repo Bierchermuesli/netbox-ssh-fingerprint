@@ -3,6 +3,7 @@ Verify the signature an SSH server makes over the key exchange hash with its hos
 RFC 5656, RFC 8709, RFC 8332). It proves the server holds the private key of the host key it presented,
 so a replayed public key is not taken for the real host.
 """
+import hashlib
 import struct
 
 from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
@@ -13,6 +14,33 @@ from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 
 class SignatureError(ValueError):
     pass
+
+
+class UnsupportedSignature(SignatureError):
+    """
+    The signature cannot be checked with the cryptography library at hand (e.g. no ML-DSA): not a sign of
+    interception, but the key cannot be trusted either.
+    """
+
+
+# draft-ietf-sshm-composite-sigs-01, 4.2.2: both parts sign M' = Prefix || Label || len(ctx) || ctx || SHA512(M)
+# with an empty ctx; ML-DSA-44 takes the Label as its context.
+COMPOSITE_PREFIX = b'CompositeAlgorithmSignatures2025'
+MLDSA44_ED25519_LABEL = b'COMPSIG-MLDSA44-Ed25519-SHA512'
+MLDSA44_PK, MLDSA44_SIG = 1312, 2420
+
+
+def _verify_mldsa44_ed25519(composite_key, sig, data):
+    if len(composite_key) != MLDSA44_PK + 32 or len(sig) != MLDSA44_SIG + 64:
+        raise SignatureError('Malformed ssh-mldsa44-ed25519 key or signature')
+    try:
+        from cryptography.hazmat.primitives.asymmetric import mldsa
+        mldsa_key = mldsa.MLDSA44PublicKey.from_public_bytes(composite_key[:MLDSA44_PK])
+    except (ImportError, AttributeError, UnsupportedAlgorithm) as e:
+        raise UnsupportedSignature(f'ML-DSA-44 is not available in this cryptography library ({e})')
+    message = COMPOSITE_PREFIX + MLDSA44_ED25519_LABEL + b'\0' + hashlib.sha512(data).digest()
+    mldsa_key.verify(sig[:MLDSA44_SIG], message, context=MLDSA44_ED25519_LABEL)
+    ed25519.Ed25519PublicKey.from_public_bytes(composite_key[MLDSA44_PK:]).verify(sig[MLDSA44_SIG:], message)
 
 
 def strings(data):
@@ -60,6 +88,8 @@ def verify(key_blob, signature_blob, data, algorithm):
     try:
         if key_type == 'ssh-ed25519' and sig_alg == key_type and len(key) == 2:
             ed25519.Ed25519PublicKey.from_public_bytes(key[1]).verify(sig, data)
+        elif key_type == 'ssh-mldsa44-ed25519' and sig_alg == key_type and len(key) == 2:
+            _verify_mldsa44_ed25519(key[1], sig, data)
         elif key_type == 'ssh-ed448' and sig_alg == key_type and len(key) == 2:
             ed448.Ed448PublicKey.from_public_bytes(key[1]).verify(sig, data)
         elif key_type in ECDSA and sig_alg == key_type and len(key) == 3:
@@ -85,7 +115,7 @@ def verify(key_blob, signature_blob, data, algorithm):
     except InvalidSignature:
         raise SignatureError('Invalid signature')
     except (UnsupportedAlgorithm, AttributeError) as e:  # e.g. DSA once cryptography drops it
-        raise SignatureError(f'{key_type} signatures cannot be checked here: {e}')
+        raise UnsupportedSignature(f'{key_type} signatures cannot be checked here: {e}')
     except (ValueError, TypeError) as e:
         if isinstance(e, SignatureError):
             raise

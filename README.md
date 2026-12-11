@@ -74,8 +74,12 @@ Attacks:
   rated with the algorithm database of ssh-audit (see [Algorithm policy](#algorithm-policy)).
 - **Post-quantum readiness**: whether a host offers `mlkem768x25519-sha256` or
   `sntrup761x25519-sha512`. Without it, recorded sessions can be decrypted once large quantum
-  computers exist (store now, decrypt later). OpenSSH has no post-quantum host key signatures yet, so
-  this is about the key exchange only.
+  computers exist (store now, decrypt later). This is about the key exchange: a host key is only
+  needed at connection time, so a later quantum computer cannot reuse a broken one on a recorded session.
+- **Post-quantum host keys**: `ssh-mldsa44-ed25519` (ML-DSA-44 plus Ed25519, OpenSSH 10.6 and newer
+  generate it by default) is fetched, verified, imported and exported to `known_hosts`, and counted in
+  the report. It has no SSHFP algorithm number yet (draft-ietf-sshm-composite-sigs), so the SSHFP export
+  leaves it out. Verifying it needs `cryptography` 47 or newer, which NetBox 4.6 and 4.7 ship.
 - **Hardware replaced / re-installed**: revokes the active keys of a host and fetches the new ones.
 - **Bulk approve** from the key list. Keys that would replace an active key (mismatches) are left out
   unless explicitly included. Quick filters on the list: pending, mismatches, active, revoked; the menu
@@ -354,7 +358,8 @@ OpenSSH trusts SSHFP records automatically (`VerifyHostKeyDNS yes`) only when th
 validated: the resolver sets the AD bit and the client trusts it (`options trust-ad` in
 `resolv.conf`). Without DNSSEC, ssh shows "Matching host key fingerprint found in DNS" but still asks.
 Internal zones can be signed internally with the trust anchor configured on the internal resolvers;
-no public DNSSEC chain is needed. Until then, `known_hosts` does the work.
+no public DNSSEC chain is needed. Until then, `known_hosts` does the work. Keys without an SSHFP
+algorithm number (`ssh-mldsa44-ed25519`) are left out of the SSHFP export.
 
 ## Development
 
@@ -368,7 +373,8 @@ uvx --with ssh-audit pytest tests   # unit tests and policy check, no NetBox nee
 The demo seeds about 60 hosts in the documentation ranges (`192.0.2.0/24`, `198.51.100.0/24`,
 `203.0.113.0/24`, `2001:db8::/32`) with every report case, and four SSH containers of different
 OpenSSH generations to fetch from: `lab-ssh-10` (ML-KEM), `lab-ssh-9` (sntrup761), `lab-ssh-8` (no
-post-quantum, `ssh-rsa`) and `lab-ssh-7` (legacy).
+post-quantum, `ssh-rsa`) and `lab-ssh-7` (legacy). A fifth container, `ssh-pq` (Alpine edge,
+`192.168.250.14`), has an `ssh-mldsa44-ed25519` host key; the smoke test fetches it directly.
 
 ## Not yet
 

@@ -22,7 +22,12 @@ SSHFP_ALGORITHMS = {
     'ssh-ed25519': 4,
     'ssh-ed448': 6,
 }
-KEY_TYPES = tuple(SSHFP_ALGORITHMS)
+# Post-quantum hybrid (draft-ietf-sshm-composite-sigs, OpenSSH 10.6): ML-DSA-44 and Ed25519 public keys
+# concatenated in one string. No SSHFP algorithm number is assigned yet.
+MLDSA44_ED25519 = 'ssh-mldsa44-ed25519'
+MLDSA44_ED25519_KEY_SIZE = 1312 + 32
+KEY_TYPES = (*SSHFP_ALGORITHMS, MLDSA44_ED25519)
+PQ_KEY_TYPES = (MLDSA44_ED25519,)
 
 # SSHFP fingerprint types
 SSHFP_SHA1 = 1
@@ -83,12 +88,14 @@ def parse_blob(blob):
         key_type = key_type.decode('ascii')
     except UnicodeDecodeError:
         raise InvalidKeyError('Invalid key type')
-    if key_type not in SSHFP_ALGORITHMS:
+    if key_type not in KEY_TYPES:
         raise InvalidKeyError(f'Unsupported key type "{key_type}"')
     # Walk the remaining fields so truncated or padded blobs are rejected
-    fields = {'ssh-rsa': 2, 'ssh-dss': 4, 'ssh-ed25519': 1, 'ssh-ed448': 1}.get(key_type, 2)
+    fields = {'ssh-rsa': 2, 'ssh-dss': 4, 'ssh-ed25519': 1, 'ssh-ed448': 1, MLDSA44_ED25519: 1}.get(key_type, 2)
     for _ in range(fields):
-        _, offset = _read_string(blob, offset)
+        value, offset = _read_string(blob, offset)
+    if key_type == MLDSA44_ED25519 and len(value) != MLDSA44_ED25519_KEY_SIZE:
+        raise InvalidKeyError(f'{key_type} key has {len(value)} bytes instead of {MLDSA44_ED25519_KEY_SIZE}')
     if offset != len(blob):
         raise InvalidKeyError('Trailing data after key')
     return key_type
@@ -107,10 +114,10 @@ def parse_public_key(text):
         raise InvalidKeyError('No key given')
     if parts[0].startswith('@'):
         parts = parts[1:]
-    if len(parts) >= 3 and parts[0] not in SSHFP_ALGORITHMS and parts[1] in SSHFP_ALGORITHMS:
+    if len(parts) >= 3 and parts[0] not in KEY_TYPES and parts[1] in KEY_TYPES:
         parts = parts[1:]
 
-    if parts[0] in SSHFP_ALGORITHMS:
+    if parts[0] in KEY_TYPES:
         if len(parts) < 2:
             raise InvalidKeyError('Key data missing after the key type')
         declared, data, comment = parts[0], parts[1], ' '.join(parts[2:])
@@ -155,6 +162,8 @@ def key_bits(key_type, blob):
         return 256
     if key_type == 'ssh-ed448':
         return 456
+    if key_type == MLDSA44_ED25519:
+        return MLDSA44_ED25519_KEY_SIZE * 8  # size of the composite public key, like 256 for Ed25519
     return 0
 
 
@@ -200,6 +209,11 @@ def known_hosts_lines(patterns, key_type, b64, revoked=False, hashed=False):
 
 
 def sshfp_records(owner, key_type, blob, fp_types=(SSHFP_SHA256,), ttl=None):
+    """
+    The SSHFP records of a key; none for a key type without an assigned SSHFP algorithm number.
+    """
+    if key_type not in SSHFP_ALGORITHMS:
+        return []
     ttl = f' {ttl}' if ttl else ''
     return [
         f'{owner}{ttl} IN SSHFP {SSHFP_ALGORITHMS[key_type]} {t} {sshfp_digest(blob, t)}'

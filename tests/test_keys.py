@@ -83,3 +83,20 @@ def test_sshfp_records():
     rec = keys.sshfp_records('sw1.example.net.', key.key_type, key.blob, (1, 2))
     assert rec[0] == f'sw1.example.net. IN SSHFP 4 1 {hashlib.sha1(key.blob).hexdigest()}'
     assert rec[1] == f'sw1.example.net. IN SSHFP 4 2 {hashlib.sha256(key.blob).hexdigest()}'
+
+
+def test_mldsa44_ed25519_key():
+    import base64
+    import struct
+
+    def string(v):
+        return struct.pack('>I', len(v)) + v
+
+    blob = string(b'ssh-mldsa44-ed25519') + string(bytes(range(256)) * 5 + bytes(64))
+    line = 'host,192.0.2.1 ssh-mldsa44-ed25519 ' + base64.b64encode(blob).decode()
+    key = keys.parse_public_key(line)
+    assert key.key_type == 'ssh-mldsa44-ed25519' and not key.weak
+    assert keys.sshfp_records('host', key.key_type, key.blob) == []  # no SSHFP number assigned yet
+    short = string(b'ssh-mldsa44-ed25519') + string(bytes(100))
+    with pytest.raises(keys.InvalidKeyError, match='1344'):
+        keys.parse_public_key(base64.b64encode(short).decode())
