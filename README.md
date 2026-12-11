@@ -168,6 +168,8 @@ SSH ports of the hosts.
 | `rescan_interval_hours` | `0` | Rescan all hosts in scope every so many hours; `0` = off. |
 | `rescan_user` | `''` | NetBox user the rescan's changes are logged under; empty = not in the changelog. |
 | `scan_workers` | `16` | Hosts scanned at the same time by the rescan and "Fetch these hosts". |
+| `metrics_token` | `''` | If set, `/plugins/ssh-fingerprint/metrics/` needs `Authorization: Bearer <token>`. |
+| `metrics_cache_seconds` | `60` | How long `/plugins/ssh-fingerprint/metrics/` reuses its numbers. |
 | `auto_accept_statuses` | `['planned', 'staged']` | Host statuses whose first key of each type is accepted without approval. |
 
 Scope rules: an empty include list means all. A role or platform includes its child roles or
@@ -246,16 +248,24 @@ How to use the file with OpenSSH, Ansible, Netmiko and Paramiko: [docs/clients.m
 
 ## Metrics
 
-`/api/plugins/ssh-fingerprint/metrics/` serves Prometheus metrics, computed from the database at scrape
-time and limited to what the token's user may view (`view_hostkey` needed). NetBox's own `/metrics` is
-not used: it has no authentication. Scrape it with a read-only token of a service user:
+Prometheus metrics, computed from the database at scrape time, so every pod and process returns the
+same numbers. NetBox's own `/metrics` is not used: in multi-process mode it ignores plugin collectors.
+The metrics hold counts only, no host names.
+
+- `/plugins/ssh-fingerprint/metrics/`: all hosts, for scraping the pod directly (port 8080). Open like
+  NetBox's `/metrics`, unless `metrics_token` is set; then send `Authorization: Bearer <token>`. Cached
+  for `metrics_cache_seconds` (60).
+- `/api/plugins/ssh-fingerprint/metrics/`: limited to what the API token's user may view
+  (`view_hostkey` needed).
+
+Scrape one target per pod or one through the service; the numbers are the same, so aggregate with
+`max()`, not `sum()`. Every few minutes is enough:
 
 ```yaml
 - job_name: netbox-ssh-fingerprint
   scrape_interval: 5m
-  metrics_path: /api/plugins/ssh-fingerprint/metrics/
-  authorization: {type: Token, credentials: <token>}
-  static_configs: [{targets: [netbox.example.com]}]
+  metrics_path: /plugins/ssh-fingerprint/metrics/
+  static_configs: [{targets: ['netbox:8080']}]
 ```
 
 | Metric | |

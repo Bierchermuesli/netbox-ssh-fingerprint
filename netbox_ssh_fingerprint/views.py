@@ -507,3 +507,19 @@ class ReportView(LoginRequiredMixin, View):
             'alg': reports.algorithms(user),
             'charts': reports.charts(user),
         })
+
+
+def metrics_view(request):
+    """
+    Prometheus metrics of all hosts (counts only), open like NetBox's /metrics unless metrics_token is set.
+    """
+    from netbox.plugins import get_plugin_config
+    token = get_plugin_config('netbox_ssh_fingerprint', 'metrics_token')
+    if token and request.headers.get('Authorization') != f'Bearer {token}':
+        return HttpResponse('metrics_token required', status=403, content_type='text/plain')
+    try:
+        from . import metrics
+        content, content_type = metrics.render_all()
+    except ImportError:
+        return HttpResponse('prometheus_client is not installed', status=501, content_type='text/plain')
+    return HttpResponse(content, content_type=content_type)
