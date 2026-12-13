@@ -77,11 +77,15 @@ def mark_shared(key, user):
 @transaction.atomic
 def approve_shared(key, user):
     """
-    Approve the key on every host where it is pending, marked as shared: one step for an HA pair.
-    Returns the approved keys.
+    Mark the key as shared on every host and approve it where it is pending: one step for an HA pair,
+    also when one side is already active. Pending keys that would replace another active key of their
+    host (mismatch) are left pending. Returns the approved keys.
     """
     mark_shared(key, user)
-    return [approve(other, user)[0] for other in same_key(key).filter(status=HostKeyStatusChoices.PENDING)]
+    pending = same_key(key).filter(status=HostKeyStatusChoices.PENDING)
+    # A pending key that would replace an active key on its own host is a mismatch: decided separately
+    return [approve(other, user)[0] for other in pending
+            if not other.same_slot().filter(status=HostKeyStatusChoices.ACTIVE).exists()]
 
 
 def classify_for_approval(keys):

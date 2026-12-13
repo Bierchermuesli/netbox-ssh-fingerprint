@@ -66,11 +66,11 @@
               </button>
             </form>
           {% endif %}
-          {% if same_key.pending > 1 and can_approve and can_change %}
+          {% if same_key.pending and can_approve and can_change %}
             <form method="post" action="{% url 'plugins:netbox_ssh_fingerprint:hostkey_approve_shared' pk=object.pk %}">
               {% csrf_token %}
               <button type="submit" class="btn btn-sm btn-green" title="{% trans 'Marks the key as shared and approves it on every host where it is pending' %}">
-                <i class="mdi mdi-check-decagram"></i> {% blocktrans with n=same_key.pending %}Approve as shared on {{ n }} hosts{% endblocktrans %}
+                <i class="mdi mdi-check-decagram"></i> {% if same_key.pending == same_key.hosts %}{% blocktrans with n=same_key.pending %}Approve as shared on {{ n }} hosts{% endblocktrans %}{% else %}{% blocktrans count n=same_key.pending %}Mark as shared, approve on the pending host{% plural %}Mark as shared, approve on the {{ n }} pending hosts{% endblocktrans %}{% endif %}
               </button>
             </form>
           {% endif %}

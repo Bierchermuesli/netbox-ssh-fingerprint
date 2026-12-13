@@ -197,6 +197,19 @@ try:
         check(r.status_code == 302 and r['Location'] == '/plugins/ssh-fingerprint/duplicates/'
               and states == [('active', True), ('active', True)],
               f'approve as shared: both active and shared, back to the duplicates page ({states})')
+        # One side already active: mark as shared and approve the pending one
+        from cryptography.hazmat.primitives import serialization as _ser
+        from cryptography.hazmat.primitives.asymmetric import ed25519 as _ed
+        half_key = _ed.Ed25519PrivateKey.generate().public_key().public_bytes(
+            _ser.Encoding.OpenSSH, _ser.PublicFormat.OpenSSH).decode()
+        half = [HostKey.objects.create(device=Device.objects.create(
+            name=name, site=lab.site, role=lab.role, device_type=lab.device_type),
+            public_key=half_key, status=status, source='scan') for name, status in (('ha-c', 'active'), ('ha-d', 'pending'))]
+        body = c.get(half[1].get_absolute_url()).content.decode()
+        r = c.post(f'/plugins/ssh-fingerprint/host-keys/{half[1].pk}/approve-shared/')
+        states = sorted((k.status, k.shared) for k in HostKey.objects.filter(pk__in=[k.pk for k in half]))
+        check('Mark as shared, approve on the pending host' in body and states == [('active', True), ('active', True)],
+              f'approve as shared with one side already active ({states})')
         dup = c.get('/plugins/ssh-fingerprint/duplicates/').content.decode()
         dup_all = c.get('/plugins/ssh-fingerprint/duplicates/?show=all').content.decode()
         check(pair[0].fingerprint_sha256 not in dup and pair[0].fingerprint_sha256 in dup_all,
