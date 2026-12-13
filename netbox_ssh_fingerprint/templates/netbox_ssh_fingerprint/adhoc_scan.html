@@ -1,0 +1,89 @@
+{% extends 'generic/_base.html' %}
+{% load i18n helpers %}
+
+{% block title %}{% trans "Scan" %}{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="card-body">
+    <form method="post" class="row g-2 align-items-end">
+      {% csrf_token %}
+      <div class="col-md-6">
+        <label class="form-label" for="target">{% trans "Host name or IP address" %}</label>
+        <input type="text" class="form-control" id="target" name="target" value="{{ target }}" placeholder="server.example.com, 192.0.2.10" required autofocus>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label" for="port">{% trans "Port" %}</label>
+        <input type="text" class="form-control" id="port" name="port" value="{{ port }}" placeholder="22" inputmode="numeric">
+      </div>
+      <div class="col-md-4">
+        <button type="submit" class="btn btn-primary"><i class="mdi mdi-radar"></i> {% trans "Scan" %}</button>
+      </div>
+    </form>
+    <div class="small text-muted mt-2">
+      {% trans "A host NetBox knows (the address is its primary or OOB IP) is fetched as usual: its keys are recorded and new ones wait for approval. Anything else is only reported, nothing is stored. Each scan is logged." %}
+    </div>
+  </div>
+</div>
+
+{% if result %}
+  {% if host_note %}
+    <div class="alert alert-info">
+      {% blocktrans with host=host_note.0 port=host_note.1 %}This address belongs to {{ host }}, whose SSH port in NetBox is {{ port }}: scanned on the given port only as a report, nothing recorded.{% endblocktrans %}
+      <a href="{{ host_note.0.get_absolute_url }}">{% trans "Go to the host" %}</a>
+    </div>
+  {% else %}
+    <div class="alert alert-secondary">{% trans "Not in NetBox: report only, nothing stored." %}</div>
+  {% endif %}
+
+  <div class="card">
+    <h2 class="card-header">{{ target }} <span class="text-muted small">{{ result.address }}{% if scanned_port != 22 %}:{{ scanned_port }}{% endif %}{% if ips|length > 1 %} ({% trans "of" %} {{ ips|join:", " }}){% endif %}</span></h2>
+    <div class="card-body">
+      {% if result.reachable %}
+        <div class="mb-2">
+          <span class="font-monospace">{{ result.banner }}</span>
+          {% if assessment.pq_ready %}
+            <span class="badge text-bg-green" title="{% trans 'Offers a post-quantum hybrid key exchange' %}">PQ ready</span>
+          {% else %}
+            <span class="badge text-bg-orange" title="{% trans 'No post-quantum key exchange: recorded sessions could be decrypted later' %}">no PQ KEX</span>
+          {% endif %}
+          {% if assessment.weak_count %}<span class="badge text-bg-red" title="{{ assessment.weak_list|join:', ' }}">{{ assessment.weak_count }} weak algorithms</span>{% endif %}
+        </div>
+        {% for error in result.errors %}<div class="{% if 'SIGNATURE' in error %}text-danger fw-bold{% else %}text-muted small{% endif %}">{{ error }}</div>{% endfor %}
+      {% else %}
+        <div class="text-danger">{% trans "not reachable" %}{% if result.errors %}: {{ result.errors|join:"; " }}{% endif %}</div>
+      {% endif %}
+    </div>
+    {% if keys %}
+      <table class="table table-hover">
+        <thead><tr><th>{% trans "Type" %}</th><th>{% trans "Fingerprint" %}</th><th>{% trans "In NetBox" %}</th></tr></thead>
+        {% for k in keys %}
+          <tr>
+            <td class="text-nowrap">{{ k.key.key_type }} <span class="text-muted small">{{ k.key.bits }} bits</span>{% if k.key.weak %} <span class="badge text-bg-red">weak</span>{% endif %}</td>
+            <td class="font-monospace small text-break">{{ k.key.fingerprint_sha256 }}</td>
+            <td>
+              {% if k.revoked %}<span class="badge text-bg-red">{% trans "revoked" %}</span>{% endif %}
+              {% for rec in k.recorded %}<a href="{{ rec.get_absolute_url }}">{{ rec.host }}</a>{% include 'netbox_ssh_fingerprint/inc/key_status.html' with key=rec %}{% if not forloop.last %}, {% endif %}{% empty %}{% if not k.revoked %}<span class="text-muted">—</span>{% endif %}{% endfor %}
+            </td>
+          </tr>
+        {% endfor %}
+      </table>
+      <div class="card-body">
+        <div class="mb-1 text-muted small">known_hosts</div>
+        <pre class="text-break" style="white-space: pre-wrap" id="adhoc-known-hosts">{% for k in keys %}{{ k.known_hosts }}
+{% endfor %}</pre>
+      </div>
+    {% endif %}
+    {% if result.reachable %}
+      <div class="card-footer small">
+        <dl class="row mb-0">
+          <dt class="col-2">KEX</dt><dd class="col-10 font-monospace">{{ result.offer.kex|join:", " }}</dd>
+          <dt class="col-2">{% trans "Host key" %}</dt><dd class="col-10 font-monospace">{{ result.offer.host_key_algorithms|join:", " }}</dd>
+          <dt class="col-2">{% trans "Ciphers" %}</dt><dd class="col-10 font-monospace">{{ result.offer.ciphers|join:", " }}</dd>
+          <dt class="col-2">MACs</dt><dd class="col-10 font-monospace">{{ result.offer.macs|join:", " }}</dd>
+        </dl>
+      </div>
+    {% endif %}
+  </div>
+{% endif %}
+{% endblock %}

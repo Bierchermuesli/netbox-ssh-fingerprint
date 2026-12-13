@@ -55,6 +55,11 @@ menu = PluginMenu(
         )),
         (_('Operations'), (
             PluginMenuItem(
+                link='plugins:netbox_ssh_fingerprint:adhoc_scan',
+                link_text=_('Scan'),
+                permissions=['netbox_ssh_fingerprint.fetch_hostkey'],
+            ),
+            PluginMenuItem(
                 link='plugins:netbox_ssh_fingerprint:scan_runs',
                 link_text=_('Scan runs'),
                 permissions=['netbox_ssh_fingerprint.view_hostkey'],

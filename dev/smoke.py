@@ -661,6 +661,28 @@ try:
               and 'reachable' not in run.data['problem_hosts'],
               f'scan run links its unreachable hosts ({len(unreachable_ids)} devices)')
 
+        # Ad-hoc scan: unknown address reported only, a known host fetched as usual
+        before_keys = HostKey.objects.count()
+        r = c.post('/plugins/ssh-fingerprint/scan/', {'target': '192.168.250.14', 'port': ''})
+        body = r.content.decode()
+        check(r.status_code == 200 and 'Not in NetBox' in body and 'ssh-mldsa44-ed25519' in body
+              and '192.168.250.14 ssh-ed25519 ' in body and HostKey.objects.count() == before_keys,
+              f'ad-hoc scan of an unknown address: report with keys and known_hosts, nothing stored ({r.status_code})')
+        lab8 = Device.objects.get(name='lab-ssh-8')
+        r = c.post('/plugins/ssh-fingerprint/scan/', {'target': '192.168.250.12'})
+        check(r.status_code == 302 and r['Location'] == lab8.get_absolute_url(),
+              'ad-hoc scan of a known address fetches that host')
+        r = c.post('/plugins/ssh-fingerprint/scan/', {'target': '192.168.250.12', 'port': '2222'})
+        check(r.status_code == 200 and 'whose SSH port in NetBox is 22' in r.content.decode(),
+              'ad-hoc scan of a known host on another port: report only')
+        r = c.post('/plugins/ssh-fingerprint/scan/', {'target': 'not a host!'})
+        check(r.status_code == 200 and 'neither an IP address nor a host name' in r.content.decode(),
+              'ad-hoc scan rejects a malformed target')
+        clerk_client = Client()
+        clerk_client.force_login(clerk)
+        check(clerk_client.get('/plugins/ssh-fingerprint/scan/').status_code == 403,
+              'ad-hoc scan needs the fetch permission')
+
         # Prometheus metrics, limited to what the token's user may view
         def metric(body, name):
             values = [float(line.rsplit(' ', 1)[1]) for line in body.splitlines()

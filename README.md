@@ -69,6 +69,11 @@ Attacks:
   device or VM list (filters, export, "Fetch selected"); the run stores only the IDs of these hosts,
   not of those that were fine. Mismatches, revoked keys and invalid signatures are also listed per
   host in the job log.
+- **Scan** (menu, `fetch` permission): a host name or IP, optionally a port. When the address is the
+  primary or OOB IP of a device or VM, that host is fetched as usual (keys recorded, new ones pending);
+  anything else is only reported: banner, PQ readiness, weak algorithms, the keys with fingerprints
+  and where NetBox has them recorded (or revoked), `known_hosts` lines and the full algorithm offer.
+  Nothing is stored, each scan is logged.
 - **Journal**: a fetch writes a journal entry on the host for a new mismatching key (warning), a
   revoked key presented again (danger) and an invalid signature (warning), each once, not on every
   rescan. Unreachable hosts and new keys get none: they would flood the journal, and new keys are

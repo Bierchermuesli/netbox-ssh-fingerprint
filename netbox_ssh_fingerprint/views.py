@@ -411,6 +411,50 @@ class FetchView(LoginRequiredMixin, View):
         return redirect(host.get_absolute_url())
 
 
+class AdhocScanView(LoginRequiredMixin, View):
+    """
+    Scan a name or address: a host NetBox knows (by its primary or OOB IP) is fetched as usual and its
+    keys recorded; anything else is only reported (keys, algorithms, known_hosts lines).
+    """
+    template_name = 'netbox_ssh_fingerprint/adhoc_scan.html'
+
+    def get(self, request):
+        if not actions.can_fetch(request.user):
+            raise PermissionDenied
+        return render(request, self.template_name, {'target': request.GET.get('target', ''), 'port': ''})
+
+    def post(self, request):
+        from . import adhoc
+
+        if not actions.can_fetch(request.user):
+            raise PermissionDenied
+        target = request.POST.get('target', '').strip()
+        port_text = request.POST.get('port', '').strip()
+        context = {'target': target, 'port': port_text}
+        if port_text and not (port_text.isdigit() and 0 < int(port_text) < 65536):
+            messages.error(request, f'Invalid port: {port_text}')
+            return render(request, self.template_name, context)
+        try:
+            ips = adhoc.resolve(target)
+        except adhoc.TargetError as e:
+            messages.error(request, str(e))
+            return render(request, self.template_name, context)
+        adhoc.logger.info(f'Ad-hoc SSH scan of {target} ({", ".join(ips)}) port {port_text or "default"} '
+                          f'by {request.user}')
+        found = adhoc.find_host(ips, request.user)
+        if found:
+            host, endpoint, ip = found
+            port = adhoc.host_port(host, endpoint)
+            if not port_text or int(port_text) == port:
+                messages.info(request, f'{target} is {host} in NetBox ({ip}): fetched and recorded as usual.')
+                _fetch_and_report(request, host)
+                return redirect(host.get_absolute_url())
+            context['host_note'] = (host, port)
+        port = int(port_text) if port_text else 22
+        context.update(adhoc.report(target, ips, port, request.user), ips=ips, scanned_port=port)
+        return render(request, self.template_name, context)
+
+
 class ApproveHostView(LoginRequiredMixin, View):
     """
     Approve the new pending keys of a host; mismatches and conflicts are left for a separate decision.
