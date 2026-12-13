@@ -582,6 +582,8 @@ class HostReportListView(generic.ObjectListView):
     actions = (BulkExport, FetchSelected)
 
     def dispatch(self, request, *args, model=None, kind=None, **kwargs):
+        if model == 'hosts' and kind in reports.HOST_KINDS:
+            return redirect(self.tabs(request, kind)[0]['url'])
         config = reports.host_list_config(model)
         if config is None or kind not in reports.HOST_KINDS:
             raise Http404
@@ -599,7 +601,27 @@ class HostReportListView(generic.ObjectListView):
             title = reports.run_title(request.GET.get('run'), request.GET.get('category'))
         if request.GET.get('algorithm'):
             title += f': {request.GET["algorithm"]}'
-        return {'report_title': f'{self.model_label} {title}', 'can_fetch': actions.can_fetch(request.user)}
+        return {'report_title': f'{self.model_label} {title}', 'can_fetch': actions.can_fetch(request.user),
+                'tabs': self.tabs(request, self.kind)}
+
+    @staticmethod
+    def tabs(request, kind):
+        """
+        Devices and VMs of the section with their counts, for the tabs; devices first unless there are
+        only VMs (where the neutral "hosts" link goes). Filters are left out: they differ per model.
+        """
+        params = {k: v for k, v in request.GET.items() if k in ('algorithm', 'run', 'category')}
+        tabs = []
+        for name in ('devices', 'virtual-machines'):
+            config = reports.host_list_config(name)
+            count = reports.host_kind_queryset(config['model'], kind, params.get('algorithm'), params) \
+                .restrict(request.user, 'view').count()
+            url = reverse('plugins:netbox_ssh_fingerprint:report_hosts', args=[name, kind])
+            tabs.append({'name': name, 'label': config['label'], 'count': count,
+                         'url': f'{url}?{urlencode(params)}' if params else url})
+        if not tabs[0]['count'] and tabs[1]['count']:
+            return [tabs[1], tabs[0]]
+        return tabs
 
 
 class BulkFetchView(LoginRequiredMixin, View):
@@ -703,19 +725,18 @@ class ScanRunsView(LoginRequiredMixin, View):
         keys = ('hosts', 'reachable', 'unreachable', 'new_active', 'new_pending', 'mismatched',
                 'signature_invalid', 'revoked_seen', 'failed')
         runs = list(Job.objects.filter(runs_q).defer('log_entries', 'data').annotate(
-            **{f't_{k}': KeyTransform(k, 'data') for k in (*keys, 'problem_hosts')}).select_related('user').order_by('-created')[:50])
-        list_url = {model: reverse('plugins:netbox_ssh_fingerprint:report_hosts', args=[model, 'run'])
-                    for model in ('devices', 'virtual-machines')}
+            **{f't_{k}': KeyTransform(k, 'data') for k in (*keys, 'problem_hosts', 'problem_keys')}
+        ).select_related('user').order_by('-created')[:50])
+        hosts_url = reverse('plugins:netbox_ssh_fingerprint:report_hosts', args=['hosts', 'run'])
+        keys_url = reverse('plugins:netbox_ssh_fingerprint:hostkey_list')
         for job in runs:
             job.totals = {k: getattr(job, f't_{k}') for k in keys}
-            # Links to the hosts the run recorded per problem (runs before this was recorded have none)
-            job.links = {}
-            for category, by_model in (job.t_problem_hosts or {}).items():
-                query = f'?{urlencode({"run": job.pk, "category": category})}'
-                job.links[category] = {
-                    'devices': list_url['devices'] + query if by_model.get('device') else '',
-                    'vms': list_url['virtual-machines'] + query if by_model.get('virtual_machine') else '',
-                }
+            # New, mismatched and revoked go to the keys, the rest to the hosts the run recorded
+            # (runs before this was recorded have no links)
+            job.links = {category: f'{hosts_url}?{urlencode({"run": job.pk, "category": category})}'
+                         for category in (job.t_problem_hosts or {})}
+            for category in (job.t_problem_keys or {}):
+                job.links[category] = f'{keys_url}?{urlencode({"run": job.pk, "run_category": category})}'
         rescans = Job.objects.filter(name=rescan)
         return render(request, 'netbox_ssh_fingerprint/scan_runs.html', {
             'interval_hours': get_plugin_config('netbox_ssh_fingerprint', 'rescan_interval_hours'),

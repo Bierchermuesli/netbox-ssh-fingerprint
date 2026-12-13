@@ -65,9 +65,10 @@ Attacks:
   scanned longest ago first, `scan_workers` at a time. It is scheduled when the rqworker starts, so
   restart the worker after changing the interval. **Scan runs** (menu) shows the schedule, the next and last rescan and
   the latest rescans and bulk fetches with their totals (unreachable, new keys, mismatches, invalid
-  signatures, revoked keys seen, failures). Each number links to the hosts of that run in the regular
-  device or VM list (filters, export, "Fetch selected"); the run stores only the IDs of these hosts,
-  not of those that were fine. Mismatches, revoked keys and invalid signatures are also listed per
+  signatures, revoked keys seen, failures). New keys, mismatches and revoked keys link to those keys
+  in the key list; unreachable, invalid signatures and failures to the hosts in the regular device or
+  VM list (filters, export, "Fetch selected"). The run stores only these IDs, not those of hosts that
+  were fine. Mismatches, revoked keys and invalid signatures are also listed per
   host in the job log.
 - **Scan** (menu, `fetch` permission): a host name or IP, optionally a port. When the address is the
   primary or OOB IP of a device or VM, that host is fetched as usual (keys recorded, new ones pending);
@@ -113,7 +114,7 @@ Attacks:
   member; OpenSSH accepts any of them, and a failover raises no warning.
 - **SSHFP export** as a zone file snippet.
 - **Report**: charts of key types, best key exchange offered and SSH software (each legend entry
-  links to the key list or the device and VM lists); hosts without key,
+  links to the key list or the host list, with a switch between devices and VMs); hosts without key,
   stale keys, mismatches, weak keys (DSA, RSA below 2048 bits), duplicates (intended for HA pairs when
   marked as shared, otherwise usually a cloned VM image; the *Duplicates* page groups the keys by
   fingerprint, one block per key with its hosts, and shows the ones not marked as shared everywhere

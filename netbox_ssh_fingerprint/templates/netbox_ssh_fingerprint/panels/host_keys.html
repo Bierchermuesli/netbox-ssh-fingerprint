@@ -9,7 +9,7 @@
         {% for key in h.others %}
           <tr{% if key.mismatch or key.challenged %} class="table-warning"{% endif %}>
             <td class="text-nowrap">
-              {{ key.key_type }}{% if key.endpoint == 'oob' %} <span class="badge text-bg-blue">OOB</span>{% endif %}
+              {{ key.key_type }} {% include 'netbox_ssh_fingerprint/inc/endpoint_badge.html' with endpoint=key.endpoint %}
               {% if key.shared %}<span class="badge text-bg-gray">shared</span>{% endif %}
               {% if key.mismatch %}<span class="badge text-bg-red">mismatch</span>{% endif %}
               {% if key.challenged %}<span class="badge text-bg-orange">challenged</span>{% endif %}

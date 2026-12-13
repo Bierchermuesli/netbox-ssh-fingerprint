@@ -49,7 +49,7 @@
           {% for key in same_key.keys %}
             <tr>
               <td><a href="{{ key.host.get_absolute_url }}">{{ key.host }}</a></td>
-              <td class="small">{% if key.endpoint == 'oob' %}<span class="badge text-bg-blue">OOB</span>{% else %}{{ key.get_endpoint_display }}{% endif %}</td>
+              <td class="small">{% include 'netbox_ssh_fingerprint/inc/endpoint_badge.html' with endpoint=key.endpoint all=True %}</td>
               <td>{% include 'netbox_ssh_fingerprint/inc/key_status.html' %}</td>
               <td>{% checkmark key.shared %}</td>
               <td class="small text-nowrap">{{ key.last_seen|date:"Y-m-d"|default:"—" }}</td>

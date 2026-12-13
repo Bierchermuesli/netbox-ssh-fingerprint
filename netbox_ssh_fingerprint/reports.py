@@ -53,16 +53,26 @@ def run_title(job_id, category):
     return f'{what} in {job.name}, {timezone.localtime(job.created):%Y-%m-%d %H:%M}'
 
 
+def _run_data(job_id):
+    from core.models import Job
+
+    job = Job.objects.filter(pk=job_id).only('data').first() if str(job_id).isdigit() else None
+    return job.data if job and isinstance(job.data, dict) else {}
+
+
 def run_hosts(model, job_id, category):
     """
     IDs of the hosts a scan run recorded for a problem category.
     """
-    from core.models import Job
-
-    job = Job.objects.filter(pk=job_id).only('data').first() if str(job_id).isdigit() else None
-    data = job.data if job and isinstance(job.data, dict) else {}
     field = 'device' if model is Device else 'virtual_machine'
-    return data.get('problem_hosts', {}).get(category, {}).get(field, [])
+    return _run_data(job_id).get('problem_hosts', {}).get(category, {}).get(field, [])
+
+
+def run_keys(job_id, category):
+    """
+    IDs of the keys a scan run recorded for a key category (new, mismatched, revoked).
+    """
+    return _run_data(job_id).get('problem_keys', {}).get(category, [])
 
 
 # For the open metrics endpoint: every object, no user to restrict to
@@ -325,11 +335,10 @@ def charts(user):
 
     def host_links(kind, value):
         """
-        Legend links to the device and VM lists of a report section.
+        Legend link to the host list of a report section (devices, or VMs when there are no devices).
         """
         query = urlencode({'algorithm': value})
-        return [(label, reverse('plugins:netbox_ssh_fingerprint:report_hosts', args=[model, kind]) + f'?{query}')
-                for label, model in (('', 'devices'), ('VMs', 'virtual-machines'))]
+        return [('', reverse('plugins:netbox_ssh_fingerprint:report_hosts', args=['hosts', kind]) + f'?{query}')]
 
     keys = HostKey.objects.restrict(user, 'view').filter(status=HostKeyStatusChoices.ACTIVE)
     types = Counter()

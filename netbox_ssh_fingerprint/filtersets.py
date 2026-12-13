@@ -69,6 +69,8 @@ class HostKeyFilterSet(PrimaryModelFilterSet):
     stale = django_filters.BooleanFilter(method='filter_stale', label=_('Active, not seen by a scan recently'))
     never_seen = django_filters.BooleanFilter(method='filter_never_seen', label=_('Never seen by a scan'))
     duplicate = django_filters.BooleanFilter(method='filter_duplicate', label=_('Same key on several hosts'))
+    run = django_filters.NumberFilter(method='filter_run', label=_('Recorded by a scan run (job ID)'))
+    run_category = django_filters.CharFilter(method='filter_noop', label=_('Category of the scan run'))
 
     class Meta:
         model = HostKey
@@ -129,6 +131,16 @@ class HostKeyFilterSet(PrimaryModelFilterSet):
 
     def filter_never_seen(self, queryset, name, value):
         return self._apply(queryset, Q(status=HostKeyStatusChoices.ACTIVE, last_seen__isnull=True), value)
+
+    def filter_run(self, queryset, name, value):
+        """
+        The keys a scan run recorded for run_category (new_active, new_pending, mismatched, revoked_seen).
+        """
+        from .reports import run_keys
+        return queryset.filter(pk__in=run_keys(int(value), self.data.get('run_category')))
+
+    def filter_noop(self, queryset, name, value):
+        return queryset  # read by filter_run
 
     def filter_duplicate(self, queryset, name, value):
         """

@@ -256,7 +256,11 @@ try:
         report = c.get('/plugins/ssh-fingerprint/report/').content.decode()
         pq_list = c.get('/plugins/ssh-fingerprint/report/devices/kex/?algorithm=post-quantum').content.decode()
         sw_list = c.get('/plugins/ssh-fingerprint/report/devices/software/?algorithm=OpenSSH+7.5').content.decode()
-        check('/report/devices/software/?algorithm=' in report and 'key_type=ssh-ed25519' in report
+        r = c.get('/plugins/ssh-fingerprint/report/hosts/kex/?algorithm=post-quantum')
+        check(r.status_code == 302 and r['Location'].startswith('/plugins/ssh-fingerprint/report/devices/kex/?')
+              and 'Virtual machines' in pq_list and 'btn-group' in pq_list,
+              f'legend "hosts" link goes to the devices, with a tab for the VMs ({r.status_code})')
+        check('/report/hosts/software/?algorithm=' in report and 'key_type=ssh-ed25519' in report
               and 'lab-ssh-10' in pq_list and 'lab-ssh-7' not in pq_list
               and 'lab-ssh-7' in sw_list and 'lab-ssh-10' not in sw_list,
               'chart legends link to key and host lists (kex, software)')
@@ -632,7 +636,7 @@ try:
         check(r.status_code == 302 and any(f'Fetching {len(picked)} host' in m for m in sent),
               f'fetch selected queues only the checked hosts ({sent})')
         labs = list(Device.objects.filter(name__startswith='lab-ssh-'))
-        job = BulkFetchJob.enqueue(user=admin, name='bulk test', targets=bulk.targets(labs), immediate=True)
+        job = BulkFetchJob.enqueue(user=admin, name='Fetch SSH host keys: lab test', targets=bulk.targets(labs), immediate=True)
         job.refresh_from_db()
         done = [e['message'] for e in job.log_entries if e['message'].startswith('Done:')]
         check(job.status == 'completed' and done and f'hosts {len(labs)}' in done[0] and 'reachable 4' in done[0],
@@ -657,9 +661,24 @@ try:
         unreachable_ids = (run.data or {}).get('problem_hosts', {}).get('unreachable', {}).get('device', [])
         listed = c.get(f'/plugins/ssh-fingerprint/report/devices/run/?run={run.pk}&category=unreachable')
         first = Device.objects.get(pk=unreachable_ids[0]).name if unreachable_ids else '-'
-        check(f'/report/devices/run/?run={run.pk}' in body and listed.status_code == 200 and first in listed.content.decode()
+        check(f'/report/hosts/run/?run={run.pk}' in body and listed.status_code == 200 and first in listed.content.decode()
               and 'reachable' not in run.data['problem_hosts'],
               f'scan run links its unreachable hosts ({len(unreachable_ids)} devices)')
+        keyed = next((j for j in Job.objects.filter(name__startswith='Fetch SSH host keys').order_by('-pk')
+                      if isinstance(j.data, dict) and j.data.get('problem_keys')), None)
+        if keyed is None:
+            check(False, 'a scan run recorded key IDs (problem_keys)')
+        else:
+            category, ids = next(iter(keyed.data['problem_keys'].items()))
+            listed = c.get(f'/plugins/ssh-fingerprint/host-keys/?run={keyed.pk}&run_category={category}&per_page=500')
+            from netbox_ssh_fingerprint.filtersets import HostKeyFilterSet
+            shown = set(HostKeyFilterSet({'run': keyed.pk, 'run_category': category}, HostKey.objects.all()).qs
+                        .values_list('pk', flat=True))
+            page = listed.content.decode()
+            shown = shown if all(f'/host-keys/{pk}/' in page for pk in ids) else set()
+            check(f'/host-keys/?run={keyed.pk}&amp;run_category={category}' in c.get('/plugins/ssh-fingerprint/scan-runs/').content.decode()
+                  and shown == set(ids),
+                  f'scan run links {category} to the key list ({len(ids)} keys, list {len(shown)})')
 
         # Ad-hoc scan: unknown address reported only, a known host fetched as usual
         before_keys = HostKey.objects.count()

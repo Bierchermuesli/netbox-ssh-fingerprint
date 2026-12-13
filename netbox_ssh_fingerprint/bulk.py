@@ -83,10 +83,12 @@ def scan_many(hosts, logger, user=None, request=None):
     invalid signature, failure); unreachable hosts and new keys only as totals, the report lists them.
     user: check the keys against the user's fetch permission. request: a callable returning the request
     the changes are logged under. Returns the totals, plus under 'problem_hosts' the IDs of the hosts with a
-    problem per category (unreachable, mismatched, ...), for the lists on the scan runs page.
+    problem per category (unreachable, mismatched, ...) and under 'problem_keys' the IDs of the keys of the
+    key categories (new, mismatched, revoked), for the lists on the scan runs page.
     """
     totals = Counter(hosts=len(hosts))
     problems = {}
+    keys = {}
 
     def note(category, host):
         model = 'device' if isinstance(host, Device) else 'virtual_machine'
@@ -108,6 +110,8 @@ def scan_many(hosts, logger, user=None, request=None):
             for out in results or []:
                 for category in _count(totals, host, out, logger):
                     note(category, host)
+                for category in KEY_CATEGORIES:
+                    keys.setdefault(category, set()).update(k.pk for k in getattr(out, category))
             if done % PROGRESS_EVERY == 0:
                 logger.info(f'{done} of {len(hosts)} hosts scanned')
     finally:
@@ -115,7 +119,12 @@ def scan_many(hosts, logger, user=None, request=None):
             pool.shutdown(cancel_futures=True)
     logger.info('Done: ' + ', '.join(f'{k} {v}' for k, v in totals.items()))
     problem_hosts = {c: {m: sorted(ids) for m, ids in by_model.items()} for c, by_model in problems.items()}
-    return {**totals, 'problem_hosts': problem_hosts}
+    problem_keys = {c: sorted(ids) for c, ids in keys.items() if ids}
+    return {**totals, 'problem_hosts': problem_hosts, 'problem_keys': problem_keys}
+
+
+# Categories listed as keys on the scan runs page (attributes of the scan result)
+KEY_CATEGORIES = ('new_active', 'new_pending', 'mismatched', 'revoked_seen')
 
 
 def _count(totals, host, out, logger):

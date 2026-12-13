@@ -62,12 +62,12 @@
           <td class="text-end text-nowrap">{{ job.duration|default:"" }}</td>
           <td class="text-end">{{ job.totals.hosts|default_if_none:"" }}</td>
           <td class="text-end">{{ job.totals.reachable|default_if_none:"" }}</td>
-          <td class="text-end text-nowrap">{% include 'netbox_ssh_fingerprint/inc/run_cell.html' with value=job.totals.unreachable links=job.links.unreachable cls="text-orange" %}</td>
-          <td class="text-end text-nowrap">{% if job.totals.new_active or job.totals.new_pending %}{% include 'netbox_ssh_fingerprint/inc/run_cell.html' with value=job.totals.new_active|default:"0" links=job.links.new_active %} / {% include 'netbox_ssh_fingerprint/inc/run_cell.html' with value=job.totals.new_pending|default:"0" links=job.links.new_pending %}{% endif %}</td>
-          <td class="text-end text-nowrap">{% include 'netbox_ssh_fingerprint/inc/run_cell.html' with value=job.totals.mismatched links=job.links.mismatched cls="badge text-bg-red" %}</td>
-          <td class="text-end text-nowrap">{% include 'netbox_ssh_fingerprint/inc/run_cell.html' with value=job.totals.signature_invalid links=job.links.signature_invalid cls="badge text-bg-red" %}</td>
-          <td class="text-end text-nowrap">{% include 'netbox_ssh_fingerprint/inc/run_cell.html' with value=job.totals.revoked_seen links=job.links.revoked_seen cls="badge text-bg-red" %}</td>
-          <td class="text-end text-nowrap">{% include 'netbox_ssh_fingerprint/inc/run_cell.html' with value=job.totals.failed links=job.links.failed cls="text-danger" %}</td>
+          <td class="text-end text-nowrap">{% include 'netbox_ssh_fingerprint/inc/run_cell.html' with value=job.totals.unreachable link=job.links.unreachable cls="text-orange" %}</td>
+          <td class="text-end text-nowrap">{% if job.totals.new_active or job.totals.new_pending %}{% include 'netbox_ssh_fingerprint/inc/run_cell.html' with value=job.totals.new_active|default:"0" link=job.links.new_active %} / {% include 'netbox_ssh_fingerprint/inc/run_cell.html' with value=job.totals.new_pending|default:"0" link=job.links.new_pending %}{% endif %}</td>
+          <td class="text-end text-nowrap">{% include 'netbox_ssh_fingerprint/inc/run_cell.html' with value=job.totals.mismatched link=job.links.mismatched cls="badge text-bg-red" %}</td>
+          <td class="text-end text-nowrap">{% include 'netbox_ssh_fingerprint/inc/run_cell.html' with value=job.totals.signature_invalid link=job.links.signature_invalid cls="badge text-bg-red" %}</td>
+          <td class="text-end text-nowrap">{% include 'netbox_ssh_fingerprint/inc/run_cell.html' with value=job.totals.revoked_seen link=job.links.revoked_seen cls="badge text-bg-red" %}</td>
+          <td class="text-end text-nowrap">{% include 'netbox_ssh_fingerprint/inc/run_cell.html' with value=job.totals.failed link=job.links.failed cls="text-danger" %}</td>
         </tr>
       {% empty %}
         <tr><td colspan="12" class="text-muted">{% trans "No runs yet." %}</td></tr>

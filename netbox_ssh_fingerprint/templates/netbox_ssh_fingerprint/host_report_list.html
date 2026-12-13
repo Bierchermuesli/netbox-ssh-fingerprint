@@ -7,6 +7,13 @@
 {# Without the device/VM list buttons of other plugins: they act on the whole list, not on this report #}
 {% block controls %}
   <div class="btn-list">
+    <div class="btn-group" role="group" aria-label="{% trans 'Devices or virtual machines' %}">
+      {% for tab in tabs %}
+        <a href="{{ tab.url }}" class="btn {% if tab.name == request.resolver_match.kwargs.model %}btn-secondary{% else %}btn-outline-secondary{% endif %}">
+          {{ tab.label }} <span class="badge {% if tab.name == request.resolver_match.kwargs.model %}text-bg-light{% else %}text-bg-secondary{% endif %} ms-1">{{ tab.count }}</span>
+        </a>
+      {% endfor %}
+    </div>
     {% if can_fetch %}
       <form method="post" action="{% url 'plugins:netbox_ssh_fingerprint:report_hosts_fetch' model=request.resolver_match.kwargs.model kind=request.resolver_match.kwargs.kind %}?{{ request.GET.urlencode }}" class="d-inline">
         {% csrf_token %}

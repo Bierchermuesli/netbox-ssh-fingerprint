@@ -97,7 +97,7 @@
           {% for item in plan.items|slice:limit %}
             <tr>
               <td class="small text-muted">{{ item.entry.lineno }}</td>
-              <td><a href="{{ item.host.get_absolute_url }}">{{ item.host }}</a>{% if item.endpoint == 'oob' %} <span class="badge text-bg-blue">OOB</span>{% endif %}
+              <td><a href="{{ item.host.get_absolute_url }}">{{ item.host }}</a> {% include 'netbox_ssh_fingerprint/inc/endpoint_badge.html' with endpoint=item.endpoint %}
                 {% if item.note %}<div class="small text-warning">{{ item.note }}</div>{% endif %}</td>
               <td class="small">{{ item.entry.key.key_type }}{% if item.entry.revoked %} <span class="badge text-bg-red">revoked</span>{% endif %}</td>
               <td>

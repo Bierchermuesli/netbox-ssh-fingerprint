@@ -27,7 +27,7 @@
       {% for key in keys %}
         <tr{% if key.mismatch or key.challenged %} class="table-warning"{% endif %}>
           <td class="text-nowrap">
-            {{ key.key_type }}{% if key.endpoint == 'oob' %} <span class="badge text-bg-blue">OOB</span>{% endif %}
+            {{ key.key_type }} {% include 'netbox_ssh_fingerprint/inc/endpoint_badge.html' with endpoint=key.endpoint %}
             {% if key.weak %}<span class="badge text-bg-red" title="{{ key.bits }} bits">weak</span>{% endif %}
             {% if key.shared %}<span class="badge text-bg-gray">shared</span>{% endif %}
             {% if key.mismatch %}<span class="badge text-bg-red" title="{% trans 'Differs from the active key of this type: compare before approving' %}">mismatch</span>{% endif %}
@@ -47,7 +47,7 @@
   {% endif %}
   {% for scan in scans %}
     <div class="card-footer small">
-      <strong>{% if scan.endpoint == 'oob' %}OOB{% else %}SSH{% endif %}</strong>
+      <strong>SSH</strong> {% include 'netbox_ssh_fingerprint/inc/endpoint_badge.html' with endpoint=scan.endpoint %}
       {{ scan.address }}{% if scan.port != 22 %}:{{ scan.port }}{% endif %} ·
       {% if scan.reachable %}
         <span class="font-monospace">{{ scan.banner }}</span> ·
@@ -84,7 +84,7 @@
       <div class="text-muted mb-1">{% trans "Not reachable from NetBox? Run this where the host is reachable and paste the output as scan results:" %}</div>
       {% for endpoint, command in keyscan %}
         <div class="d-flex align-items-center gap-1 mb-1">
-          {% if endpoint == 'oob' %}<span class="badge text-bg-blue">OOB</span>{% endif %}
+          {% include 'netbox_ssh_fingerprint/inc/endpoint_badge.html' %}
           <code class="flex-grow-1 text-break" id="keyscan-{{ endpoint }}">{{ command }}</code>
           {% copy_content endpoint prefix="keyscan-" %}
         </div>

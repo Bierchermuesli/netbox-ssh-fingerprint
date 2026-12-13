@@ -24,8 +24,8 @@ class HostKeyEndpointChoices(ChoiceSet):
     OOB = 'oob'
 
     CHOICES = [
-        (HOST, _('Host')),
-        (OOB, _('Out-of-band')),
+        (HOST, _('Host'), 'gray'),
+        (OOB, _('OOB'), 'blue'),
     ]
 
 

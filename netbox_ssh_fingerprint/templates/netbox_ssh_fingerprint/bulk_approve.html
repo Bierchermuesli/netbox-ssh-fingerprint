@@ -39,7 +39,7 @@
         <thead><tr><th>{% trans "Mismatch" %}</th><th>{% trans "Type" %}</th><th>{% trans "New fingerprint" %}</th><th>{% trans "Seen" %}</th></tr></thead>
         {% for key in groups.mismatch %}
           <tr>
-            <td><a href="{{ key.get_absolute_url }}">{{ key.host }}</a>{% if key.endpoint == 'oob' %} <span class="badge text-bg-blue">OOB</span>{% endif %}</td>
+            <td><a href="{{ key.get_absolute_url }}">{{ key.host }}</a> {% include 'netbox_ssh_fingerprint/inc/endpoint_badge.html' with endpoint=key.endpoint %}</td>
             <td class="small">{{ key.key_type }}</td>
             <td class="font-monospace small">{{ key.fingerprint_sha256 }}</td>
             <td class="small">{{ key.last_seen|date:"Y-m-d" }}</td>

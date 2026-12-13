@@ -29,7 +29,7 @@
           <table class="table table-sm table-borderless mb-0 small">
             {% for label, value, percent, color, links in chart.legend %}
               <tr>
-                <td class="px-0"><span class="d-inline-block rounded-circle me-1" style="width:.65rem;height:.65rem;background:{{ color }}"></span>{% for text, url in links %}{% if forloop.first %}<a href="{{ url }}">{{ label }}</a>{% else %} <a href="{{ url }}" class="text-muted" title="{% trans 'Virtual machines' %}">{{ text }}</a>{% endif %}{% empty %}{{ label }}{% endfor %}</td>
+                <td class="px-0"><span class="d-inline-block rounded-circle me-1" style="width:.65rem;height:.65rem;background:{{ color }}"></span>{% for text, url in links %}<a href="{{ url }}">{{ label }}</a>{% empty %}{{ label }}{% endfor %}</td>
                 <td class="text-end">{{ value }}</td>
                 <td class="text-end text-muted">{{ percent }}%</td>
               </tr>
@@ -164,7 +164,7 @@
         <thead><tr><th>{% trans "Host" %}</th><th>{% trans "Software" %}</th><th>{% trans "Best KEX offered" %}</th></tr></thead>
         {% for scan in alg.not_pq %}
           <tr>
-            <td><a href="{{ scan.host.get_absolute_url }}">{{ scan.host }}</a>{% if scan.endpoint == 'oob' %} <span class="badge text-bg-blue">OOB</span>{% endif %}</td>
+            <td><a href="{{ scan.host.get_absolute_url }}">{{ scan.host }}</a> {% include 'netbox_ssh_fingerprint/inc/endpoint_badge.html' with endpoint=scan.endpoint %}</td>
             <td class="font-monospace small">{{ scan.banner }}</td>
             <td class="font-monospace small">{{ scan.kex_display|first }}</td>
           </tr>
