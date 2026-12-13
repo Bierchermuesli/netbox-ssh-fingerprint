@@ -33,16 +33,17 @@ def _arc(cx, cy, r_out, r_in, start, end):
 
 def donut(slices, size=120):
     """
-    slices: [(label, value, color name)]. Returns the SVG and the legend rows (label, value, percent, color).
+    slices: [(label, value, color name[, links])], links a list of (text, url) for the legend.
+    Returns the SVG and the legend rows (label, value, percent, color, links).
     """
-    slices = [(label, value, color) for label, value, color in slices if value]
-    total = sum(v for _, v, _ in slices)
+    slices = [(s[0], s[1], s[2], s[3] if len(s) > 3 else []) for s in slices if s[1]]
+    total = sum(s[1] for s in slices)
     cx = cy = size / 2
     r_out, r_in = size / 2 - 2, size / 2 - 20
     parts = []
     legend = []
     angle = 0.0
-    for label, value, color in slices:
+    for label, value, color, links in slices:
         hex_ = COLORS.get(color, color)
         share = value / total
         title = f'<title>{escape(label)}: {value} ({share:.0%})</title>'
@@ -53,7 +54,7 @@ def donut(slices, size=120):
             end = angle + share * 2 * math.pi
             parts.append(f'<path d="{_arc(cx, cy, r_out, r_in, angle, end)}" fill="{hex_}">{title}</path>')
             angle = end
-        legend.append((label, value, round(share * 100), hex_))
+        legend.append((label, value, round(share * 100), hex_, links))
     if not total:
         parts.append(f'<circle cx="{cx}" cy="{cy}" r="{(r_out + r_in) / 2}" fill="none" stroke="currentColor" '
                      f'stroke-opacity=".15" stroke-width="{r_out - r_in}"/>')

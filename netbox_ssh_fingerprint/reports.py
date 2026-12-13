@@ -26,6 +26,8 @@ HOST_KINDS = {
     'unreachable': 'not reachable by SSH',
     'unreachable-known': 'not reachable by SSH, with host keys (SSH ran there: down, firewall, wrong IP?)',
     'unreachable-never': 'never reached by SSH, no host keys (no SSH, or filtered?)',
+    'kex': 'by best key exchange offered',
+    'software': 'by SSH software',
 }
 
 
@@ -83,6 +85,15 @@ def host_kind_queryset(model, kind, algorithm=None):
         scans = scans.filter(reachable=True).exclude(weak_algorithms=[])
         if algorithm:
             scans = scans.filter(weak_algorithms__contains=[algorithm])
+    elif kind == 'kex':
+        scans = scans.filter(pk__in=[pk for pk, offered in EndpointScan.objects.filter(reachable=True).values_list(
+            'pk', 'kex') if kex_class(offered) == algorithm])
+    elif kind == 'software':
+        reachable = EndpointScan.objects.filter(reachable=True)
+        top = {label for label, _ in Counter(map(_software, reachable.values_list('banner', flat=True)))
+               .most_common(SOFTWARE_TOP)}
+        scans = scans.filter(pk__in=[pk for pk, banner in reachable.values_list('pk', 'banner') if (
+            _software(banner) not in top if algorithm == OTHER else _software(banner) == algorithm)])
     return qs.filter(Exists(scans))
 
 
@@ -217,6 +228,25 @@ def algorithms(user):
     }
 
 
+SOFTWARE_TOP = 5
+OTHER = 'other'
+KEX_PQ, KEX_CLASSIC, KEX_WEAK = 'post-quantum', 'classic', 'weak only (SHA-1, 1024 bit)'
+
+
+def kex_class(offered):
+    """
+    The best key exchange an endpoint offers: post-quantum, classic or weak only.
+    """
+    from .policy import PQ_KEX, weak_reason
+
+    offered = [k for k in offered if not k.startswith(('ext-info-', 'kex-strict-'))]
+    if any(k in PQ_KEX for k in offered):
+        return KEX_PQ
+    if any(not weak_reason('kex', k) for k in offered):
+        return KEX_CLASSIC
+    return KEX_WEAK
+
+
 def _software(banner):
     """
     "SSH-2.0-OpenSSH_10.0p2 Debian-7" -> "OpenSSH 10.0"; "SSH-2.0-Cisco-1.25" -> "Cisco-1.25".
@@ -245,8 +275,23 @@ def charts(user):
     """
     Data for the donut charts: active key types, best key exchange offered, SSH software.
     """
+    from django.urls import reverse
+    from django.utils.http import urlencode
+
     from .charts import donut, top_n
-    from .policy import PQ_KEX, weak_reason
+
+    keys_url = reverse('plugins:netbox_ssh_fingerprint:hostkey_list')
+
+    def key_link(**params):
+        return [('', f'{keys_url}?{urlencode({"status": "active", **params}, doseq=True)}')]
+
+    def host_links(kind, value):
+        """
+        Legend links to the device and VM lists of a report section.
+        """
+        query = urlencode({'algorithm': value})
+        return [(label, reverse('plugins:netbox_ssh_fingerprint:report_hosts', args=[model, kind]) + f'?{query}')
+                for label, model in (('', 'devices'), ('VMs', 'virtual-machines'))]
 
     keys = HostKey.objects.restrict(user, 'view').filter(status=HostKeyStatusChoices.ACTIVE)
     types = Counter()
@@ -257,34 +302,37 @@ def charts(user):
             types['ECDSA'] += 1
         else:
             types[TYPE_LABELS.get(key_type, key_type)] += 1
-    type_colors = {'ML-DSA-44 + Ed25519 (post-quantum)': 'teal', 'Ed25519': 'green', 'Ed448': 'cyan',
-                   'ECDSA': 'blue', 'RSA': 'purple', 'weak (DSA, RSA < 2048)': 'red'}
+    ecdsa = ['ecdsa-sha2-nistp256', 'ecdsa-sha2-nistp384', 'ecdsa-sha2-nistp521']
+    type_slices = [
+        ('ML-DSA-44 + Ed25519 (post-quantum)', 'teal', key_link(key_type='ssh-mldsa44-ed25519')),
+        ('Ed25519', 'green', key_link(key_type='ssh-ed25519')),
+        ('Ed448', 'cyan', key_link(key_type='ssh-ed448')),
+        ('ECDSA', 'blue', key_link(key_type=ecdsa)),
+        ('RSA', 'purple', key_link(key_type='ssh-rsa', weak='false')),
+        ('weak (DSA, RSA < 2048)', 'red', key_link(weak='true')),
+    ]
 
     scans = scans_in_scope(user).filter(reachable=True)
     kex = Counter()
     software = Counter()
     for offered, banner in scans.values_list('kex', 'banner'):
-        offered = [k for k in offered if not k.startswith(('ext-info-', 'kex-strict-'))]
-        if any(k in PQ_KEX for k in offered):
-            kex['post-quantum'] += 1
-        elif any(not weak_reason('kex', k) for k in offered):
-            kex['classic'] += 1
-        else:
-            kex['weak only (SHA-1, 1024 bit)'] += 1
+        kex[kex_class(offered)] += 1
         software[_software(banner)] += 1
 
     # Endpoints with an active key but no scan result (imported or added by hand, never fetched, or
     # unreachable): shown so the charts do not look like the whole fleet was assessed
     unknown = ('no scan result', _endpoints_without_scan(keys), 'lightgray')
+    software_slices = [(label, value, color, host_links('software', label))
+                       for label, value, color in top_n(software, SOFTWARE_TOP, other=OTHER)]
     return [
-        ('Active host keys', donut([(label, types[label], color) for label, color in type_colors.items()])),
+        ('Active host keys', donut([(label, types[label], color, links) for label, color, links in type_slices])),
         ('Best key exchange offered', donut([
-            ('post-quantum', kex['post-quantum'], 'green'),
-            ('classic', kex['classic'], 'orange'),
-            ('weak only (SHA-1, 1024 bit)', kex['weak only (SHA-1, 1024 bit)'], 'red'),
+            (KEX_PQ, kex[KEX_PQ], 'green', host_links('kex', KEX_PQ)),
+            (KEX_CLASSIC, kex[KEX_CLASSIC], 'orange', host_links('kex', KEX_CLASSIC)),
+            (KEX_WEAK, kex[KEX_WEAK], 'red', host_links('kex', KEX_WEAK)),
             unknown,
         ])),
-        ('SSH software', donut(top_n(software) + [unknown])),
+        ('SSH software', donut(software_slices + [unknown])),
     ]
 
 

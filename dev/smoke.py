@@ -228,6 +228,14 @@ try:
               and all(states[k.pk] == 'active' for k in new_keys) and states[oob_new.pk] == 'pending',
               f'approve new keys of a host: 3 active, the OOB mismatch still pending ({states})')
 
+        # Chart legends link to the lists
+        report = c.get('/plugins/ssh-fingerprint/report/').content.decode()
+        pq_list = c.get('/plugins/ssh-fingerprint/report/devices/kex/?algorithm=post-quantum').content.decode()
+        sw_list = c.get('/plugins/ssh-fingerprint/report/devices/software/?algorithm=OpenSSH+7.5').content.decode()
+        check('/report/devices/software/?algorithm=' in report and 'key_type=ssh-ed25519' in report
+              and 'lab-ssh-10' in pq_list and 'lab-ssh-7' not in pq_list
+              and 'lab-ssh-7' in sw_list and 'lab-ssh-10' not in sw_list,
+              'chart legends link to key and host lists (kex, software)')
         r = c.get('/plugins/ssh-fingerprint/report/devices/no-pq/?export=table')
         check(r.status_code == 200 and 'sw-thun-01' in r.content.decode(), 'report host list exports CSV')
         r = c.get('/plugins/ssh-fingerprint/host-keys/')

@@ -27,9 +27,9 @@
         <div class="card-body d-flex align-items-center gap-3">
           {{ chart.svg }}
           <table class="table table-sm table-borderless mb-0 small">
-            {% for label, value, percent, color in chart.legend %}
+            {% for label, value, percent, color, links in chart.legend %}
               <tr>
-                <td class="px-0"><span class="d-inline-block rounded-circle me-1" style="width:.65rem;height:.65rem;background:{{ color }}"></span>{{ label }}</td>
+                <td class="px-0"><span class="d-inline-block rounded-circle me-1" style="width:.65rem;height:.65rem;background:{{ color }}"></span>{% for text, url in links %}{% if forloop.first %}<a href="{{ url }}">{{ label }}</a>{% else %} <a href="{{ url }}" class="text-muted" title="{% trans 'Virtual machines' %}">{{ text }}</a>{% endif %}{% empty %}{{ label }}{% endfor %}</td>
                 <td class="text-end">{{ value }}</td>
                 <td class="text-end text-muted">{{ percent }}%</td>
               </tr>
