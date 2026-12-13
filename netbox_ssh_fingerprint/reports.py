@@ -28,7 +28,41 @@ HOST_KINDS = {
     'unreachable-never': 'never reached by SSH, no host keys (no SSH, or filtered?)',
     'kex': 'by best key exchange offered',
     'software': 'by SSH software',
+    'run': 'from a scan run',
 }
+
+# Problem categories a scan run records hosts for (job.data['problem_hosts'])
+RUN_CATEGORIES = {
+    'unreachable': 'not reachable', 'new_active': 'with new keys (accepted)',
+    'new_pending': 'with new keys (pending)', 'mismatched': 'with a mismatch',
+    'signature_invalid': 'with an invalid signature', 'revoked_seen': 'presenting a revoked key',
+    'failed': 'that failed',
+}
+
+
+def run_title(job_id, category):
+    """
+    "with a mismatch in Rescan SSH host keys, 2026-12-12 09:00" for a run's host list.
+    """
+    from core.models import Job
+
+    job = Job.objects.filter(pk=job_id).only('name', 'created').first() if str(job_id).isdigit() else None
+    what = RUN_CATEGORIES.get(category, category or '')
+    if job is None:
+        return f'{what} in a scan run'
+    return f'{what} in {job.name}, {timezone.localtime(job.created):%Y-%m-%d %H:%M}'
+
+
+def run_hosts(model, job_id, category):
+    """
+    IDs of the hosts a scan run recorded for a problem category.
+    """
+    from core.models import Job
+
+    job = Job.objects.filter(pk=job_id).only('data').first() if str(job_id).isdigit() else None
+    data = job.data if job and isinstance(job.data, dict) else {}
+    field = 'device' if model is Device else 'virtual_machine'
+    return data.get('problem_hosts', {}).get(category, {}).get(field, [])
 
 
 # For the open metrics endpoint: every object, no user to restrict to
@@ -59,11 +93,15 @@ def host_list_config(name):
     }.get(name)
 
 
-def host_kind_queryset(model, kind, algorithm=None):
+def host_kind_queryset(model, kind, algorithm=None, params=None):
     """
     Hosts of one report section, as a queryset of the model so NetBox's own list view can show it.
+    params: the query string, for the run kind (run=<job id>, category=...).
     """
     field = 'device' if model is Device else 'virtual_machine'
+    if kind == 'run':  # as recorded by the run, scope rules of today left aside
+        params = params or {}
+        return model.objects.filter(pk__in=run_hosts(model, params.get('run'), params.get('category')))
     qs = model.objects.filter(scope_filter(model))  # role and platform rules, for every section
     if kind == 'without-key':
         active = HostKey.objects.filter(

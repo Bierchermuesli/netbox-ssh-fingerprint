@@ -72,6 +72,13 @@ try:
         out = scan_host(old)[0]
         check(len(out.mismatched) == 1 and out.mismatched[0].key_type == 'ssh-ed25519',
               'changed host key is reported as mismatch')
+        from extras.models import JournalEntry
+
+        def journal_of(host, kind):
+            return JournalEntry.objects.filter(assigned_object_id=host.pk, kind=kind,
+                                               assigned_object_type__model=host._meta.model_name).count()
+        scan_host(old)
+        check(journal_of(old, 'warning') == 1, f'mismatch journaled on the host once ({journal_of(old, "warning")})')
         new = out.mismatched[0]
         new, replaced = actions.approve(new, admin)
         check(new.status == 'active' and len(replaced) == 1 and replaced[0].status == 'revoked',
@@ -81,6 +88,10 @@ try:
         revoked = actions.replace_hardware(lab, admin)
         check(len(revoked) == 3 and not lab.ssh_host_keys.filter(status='active').exists(),
               'hardware replaced: active keys revoked')
+        out = scan_host(lab)
+        scan_host(lab)
+        check(sum(len(o.revoked_seen) for o in out) == 3 and journal_of(lab, 'danger') == 3,
+              f'revoked keys presented again: journaled once each ({journal_of(lab, "danger")})')
 
         # Validation rules
         clone = HostKey.objects.filter(device=Device.objects.get(name='srv-bern-01'), key_type='ssh-ed25519').first()
@@ -639,6 +650,16 @@ try:
         body = r.content.decode()
         check(r.status_code == 200 and 'Fetch SSH host keys: Devices' in body and 'Rescan SSH host keys' in body and 'Scheduled rescan' in body,
               f'scan runs page lists the rescan and bulk fetch with totals ({r.status_code})')
+        run = BulkFetchJob.enqueue(user=admin, name='Fetch SSH host keys: unreachable test',
+                                   targets=bulk.targets(list(Device.objects.filter(pk__in=picked))), immediate=True)
+        run.refresh_from_db()
+        body = c.get('/plugins/ssh-fingerprint/scan-runs/').content.decode()
+        unreachable_ids = (run.data or {}).get('problem_hosts', {}).get('unreachable', {}).get('device', [])
+        listed = c.get(f'/plugins/ssh-fingerprint/report/devices/run/?run={run.pk}&category=unreachable')
+        first = Device.objects.get(pk=unreachable_ids[0]).name if unreachable_ids else '-'
+        check(f'/report/devices/run/?run={run.pk}' in body and listed.status_code == 200 and first in listed.content.decode()
+              and 'reachable' not in run.data['problem_hosts'],
+              f'scan run links its unreachable hosts ({len(unreachable_ids)} devices)')
 
         # Prometheus metrics, limited to what the token's user may view
         def metric(body, name):

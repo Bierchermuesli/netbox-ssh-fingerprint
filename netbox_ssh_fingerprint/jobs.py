@@ -64,7 +64,7 @@ class BulkFetchJob(_LongJob):
     def run(self, targets, *args, **kwargs):
         user = self.job.user
         totals = bulk.scan_many(bulk.resolve(targets), self.logger, user=user, request=lambda: job_request(user))
-        self.job.data = dict(totals)
+        self.job.data = totals
 
     @classmethod
     def enqueue_for(cls, hosts, user, label):
@@ -98,7 +98,7 @@ class RescanJob(_LongJob):
         if username and user is None:
             self.logger.warning(f'rescan_user "{username}" does not exist; changes are not in the changelog')
         totals = bulk.scan_many(bulk.rescan_hosts(), self.logger, request=(lambda: job_request(user)) if user else None)
-        self.job.data = dict(totals)  # for the metrics
+        self.job.data = totals  # for the metrics and the scan runs page
 
 
 def register_rescan():

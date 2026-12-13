@@ -65,8 +65,14 @@ Attacks:
   scanned longest ago first, `scan_workers` at a time. It is scheduled when the rqworker starts, so
   restart the worker after changing the interval. **Scan runs** (menu) shows the schedule, the next and last rescan and
   the latest rescans and bulk fetches with their totals (unreachable, new keys, mismatches, invalid
-  signatures); the hosts are in each job's log. Unreachable hosts and new keys are totals in the job
-  log; mismatches, revoked keys and invalid signatures are listed per host.
+  signatures, revoked keys seen, failures). Each number links to the hosts of that run in the regular
+  device or VM list (filters, export, "Fetch selected"); the run stores only the IDs of these hosts,
+  not of those that were fine. Mismatches, revoked keys and invalid signatures are also listed per
+  host in the job log.
+- **Journal**: a fetch writes a journal entry on the host for a new mismatching key (warning), a
+  revoked key presented again (danger) and an invalid signature (warning), each once, not on every
+  rescan. Unreachable hosts and new keys get none: they would flood the journal, and new keys are
+  in the changelog.
 - **Hosts NetBox cannot reach**: an Ansible playbook or a pasted `ssh-keyscan` output reports keys
   from outside, compared the same way (see [Hosts NetBox cannot reach](#hosts-netbox-cannot-reach)).
 - **Legacy devices**: the fetcher speaks just enough SSH to read the host key. It also works with
@@ -101,7 +107,8 @@ Attacks:
   IP of an FHRP group (VRRP, HSRP, …) moves between routers, so it is listed with the keys of every
   member; OpenSSH accepts any of them, and a failover raises no warning.
 - **SSHFP export** as a zone file snippet.
-- **Report**: charts of key types, best key exchange offered and SSH software; hosts without key,
+- **Report**: charts of key types, best key exchange offered and SSH software (each legend entry
+  links to the key list or the device and VM lists); hosts without key,
   stale keys, mismatches, weak keys (DSA, RSA below 2048 bits), duplicates (intended for HA pairs when
   marked as shared, otherwise usually a cloned VM image; the *Duplicates* page groups the keys by
   fingerprint, one block per key with its hosts, and shows the ones not marked as shared everywhere

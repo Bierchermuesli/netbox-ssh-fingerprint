@@ -543,7 +543,7 @@ class HostReportListView(generic.ObjectListView):
             raise Http404
         self.kind = kind
         self.model_label = config['label']
-        self.queryset = reports.host_kind_queryset(config['model'], kind, request.GET.get('algorithm'))
+        self.queryset = reports.host_kind_queryset(config['model'], kind, request.GET.get('algorithm'), request.GET)
         self.filterset = config['filterset']
         self.filterset_form = config['filterset_form']
         self.table = config['table']
@@ -551,6 +551,8 @@ class HostReportListView(generic.ObjectListView):
 
     def get_extra_context(self, request):
         title = reports.HOST_KINDS[self.kind]
+        if self.kind == 'run':
+            title = reports.run_title(request.GET.get('run'), request.GET.get('category'))
         if request.GET.get('algorithm'):
             title += f': {request.GET["algorithm"]}'
         return {'report_title': f'{self.model_label} {title}', 'can_fetch': actions.can_fetch(request.user)}
@@ -565,7 +567,7 @@ class BulkFetchView(LoginRequiredMixin, View):
         config = reports.host_list_config(model)
         if config is None or kind not in reports.HOST_KINDS:
             raise Http404
-        queryset = reports.host_kind_queryset(config['model'], kind, request.GET.get('algorithm'))
+        queryset = reports.host_kind_queryset(config['model'], kind, request.GET.get('algorithm'), request.GET)
         queryset = queryset.restrict(request.user, 'view')
         queryset = config['filterset'](request.GET, queryset, request=request).qs
         if not request.POST.get('_all') and 'pk' in request.POST:
@@ -657,9 +659,19 @@ class ScanRunsView(LoginRequiredMixin, View):
         keys = ('hosts', 'reachable', 'unreachable', 'new_active', 'new_pending', 'mismatched',
                 'signature_invalid', 'revoked_seen', 'failed')
         runs = list(Job.objects.filter(runs_q).defer('log_entries', 'data').annotate(
-            **{f't_{k}': KeyTransform(k, 'data') for k in keys}).select_related('user').order_by('-created')[:50])
+            **{f't_{k}': KeyTransform(k, 'data') for k in (*keys, 'problem_hosts')}).select_related('user').order_by('-created')[:50])
+        list_url = {model: reverse('plugins:netbox_ssh_fingerprint:report_hosts', args=[model, 'run'])
+                    for model in ('devices', 'virtual-machines')}
         for job in runs:
             job.totals = {k: getattr(job, f't_{k}') for k in keys}
+            # Links to the hosts the run recorded per problem (runs before this was recorded have none)
+            job.links = {}
+            for category, by_model in (job.t_problem_hosts or {}).items():
+                query = f'?{urlencode({"run": job.pk, "category": category})}'
+                job.links[category] = {
+                    'devices': list_url['devices'] + query if by_model.get('device') else '',
+                    'vms': list_url['virtual-machines'] + query if by_model.get('virtual_machine') else '',
+                }
         rescans = Job.objects.filter(name=rescan)
         return render(request, 'netbox_ssh_fingerprint/scan_runs.html', {
             'interval_hours': get_plugin_config('netbox_ssh_fingerprint', 'rescan_interval_hours'),

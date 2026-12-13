@@ -91,6 +91,7 @@ def record_keys(host, endpoint, keys, now=None, user=None, perm=None):
                 new.status = HostKeyStatusChoices.PENDING  # e.g. the same key is active elsewhere
         new.full_clean()
         new.save()
+        new.created_now = True  # first seen in this scan: a mismatch is journaled once, not on every rescan
         if new.status == HostKeyStatusChoices.ACTIVE:
             out.new_active.append(new)
         elif new.same_slot().filter(status=HostKeyStatusChoices.ACTIVE).exists():
@@ -142,6 +143,8 @@ def scan_host(host, logger=None, prober=probe, user=None):
             if result.reachable:
                 break
         now = timezone.now()
+        previous_error = EndpointScan.objects.filter(
+            **{host_field(host): host}, endpoint=endpoint).values_list('error', flat=True).first() or ''
         with transaction.atomic():
             record_probe(host, endpoint, result, now)
             if result.reachable:
@@ -149,12 +152,52 @@ def scan_host(host, logger=None, prober=probe, user=None):
             else:
                 out = EndpointResult(endpoint=endpoint)
         out.address, out.reachable, out.error = result.address, result.reachable, '; '.join(result.errors)
+        journal(host, out, previous_error, logger)
         results.append(out)
         if logger:
             _log(logger, host, out)
     if not results and logger:
         logger.warning(f'{host}: no primary or out-of-band IP, nothing to scan')
     return results
+
+
+def journal(host, out, previous_error='', logger=None):
+    """
+    Journal entries on the host for rare, security relevant events, each once: a new mismatching key,
+    a revoked key presented again, an invalid signature (not again while it persists). Unreachable
+    hosts and new keys are left out: they would flood the journal, and new keys are in the changelog.
+    """
+    from extras.choices import JournalEntryKindChoices
+    from extras.models import JournalEntry
+    from netbox.context import current_request
+
+    where = 'OOB' if out.endpoint == HostKeyEndpointChoices.OOB else 'SSH'
+    entries = []
+    for key in out.mismatched:
+        if getattr(key, 'created_now', False):
+            entries.append((JournalEntryKindChoices.KIND_WARNING,
+                            f'SSH host key mismatch ({where}, {out.address}): the host presents a different '
+                            f'{key.key_type} key {key.fingerprint_sha256}, pending approval.'))
+    ct = ContentType.objects.get_for_model(host)
+    for key in out.revoked_seen:
+        if not JournalEntry.objects.filter(assigned_object_type=ct, assigned_object_id=host.pk,
+                                           comments__contains=key.fingerprint_sha256).exists():
+            entries.append((JournalEntryKindChoices.KIND_DANGER,
+                            f'Revoked SSH host key presented ({where}, {out.address}): {key.key_type} '
+                            f'{key.fingerprint_sha256}.'))
+    if SIGNATURE_INVALID in out.error and SIGNATURE_INVALID not in previous_error:
+        entries.append((JournalEntryKindChoices.KIND_WARNING, f'SSH {where} ({out.address}): {out.error}'))
+    if not entries:
+        return
+    request = current_request.get()
+    user = getattr(request, 'user', None)
+    created_by = user if user is not None and user.is_authenticated else None
+    for kind, text in entries:
+        try:
+            JournalEntry.objects.create(assigned_object=host, kind=kind, comments=text, created_by=created_by)
+        except Exception as e:  # a journal problem must not fail the scan
+            if logger:
+                logger.warning(f'{host}: journal entry not written: {e}')
 
 
 def _log(logger, host, out):

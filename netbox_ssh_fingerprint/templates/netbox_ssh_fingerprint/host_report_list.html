@@ -15,9 +15,15 @@
         </button>
       </form>
     {% endif %}
-    <a href="{% url 'plugins:netbox_ssh_fingerprint:report' %}" class="btn btn-outline-secondary">
-      <i class="mdi mdi-arrow-left"></i> {% trans "Report" %}
-    </a>
+    {% if request.resolver_match.kwargs.kind == 'run' %}
+      <a href="{% url 'plugins:netbox_ssh_fingerprint:scan_runs' %}" class="btn btn-outline-secondary">
+        <i class="mdi mdi-arrow-left"></i> {% trans "Scan runs" %}
+      </a>
+    {% else %}
+      <a href="{% url 'plugins:netbox_ssh_fingerprint:report' %}" class="btn btn-outline-secondary">
+        <i class="mdi mdi-arrow-left"></i> {% trans "Report" %}
+      </a>
+    {% endif %}
     {% action_buttons actions model %}
   </div>
 {% endblock controls %}
