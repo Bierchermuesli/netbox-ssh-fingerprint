@@ -3,6 +3,7 @@
   <h2 class="card-header">
     {% trans "SSH Host Keys" %}
     <div class="card-actions">
+      {% include 'netbox_ssh_fingerprint/inc/approve_host.html' %}
       {% if can_fetch %}
         <form method="post" action="{% url 'plugins:netbox_ssh_fingerprint:fetch' model=model_name pk=host.pk %}" class="d-inline">
           {% csrf_token %}
@@ -38,6 +39,9 @@
         </tr>
       {% endfor %}
     </table>
+    {% if approval.mismatch or approval.conflict %}
+      <div class="card-body py-2">{% include 'netbox_ssh_fingerprint/inc/approve_host_note.html' %}</div>
+    {% endif %}
   {% else %}
     <div class="card-body text-muted">{% trans "No host keys recorded." %}</div>
   {% endif %}

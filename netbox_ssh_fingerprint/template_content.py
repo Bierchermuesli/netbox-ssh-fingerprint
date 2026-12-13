@@ -2,7 +2,7 @@ from django.contrib.contenttypes.models import ContentType
 
 from netbox.plugins import PluginTemplateExtension
 
-from .actions import can_fetch
+from .actions import can_fetch, classify_for_approval
 from .choices import HostKeyEndpointChoices, HostKeyStatusChoices
 from .exports import ssh_ports
 from .keys import canonical_ip
@@ -42,6 +42,13 @@ def mark_mismatches(keys):
     return keys
 
 
+def host_approval(keys):
+    """
+    The pending keys of a host sorted for "Approve new keys": new, mismatch, conflict.
+    """
+    return classify_for_approval([k for k in keys if k.status == HostKeyStatusChoices.PENDING])
+
+
 class HostKeysCard(PluginTemplateExtension):
     """
     On device and VM pages: the host keys, the latest scan and the fetch button.
@@ -71,6 +78,8 @@ class HostKeysCard(PluginTemplateExtension):
             'host_field': host_field,
             'model_name': host._meta.model_name,
             'keys': keys,
+            'approval': host_approval(keys),
+            'can_approve': user.has_perm('netbox_ssh_fingerprint.approve_hostkey'),
             'scans': EndpointScan.objects.filter(**{host_field: host}).order_by('endpoint'),
             'can_fetch': can_fetch(user),
             'can_add': user.has_perm('netbox_ssh_fingerprint.add_hostkey'),
