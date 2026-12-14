@@ -34,39 +34,39 @@ groups:
           description: See Operations > Scan runs in NetBox and the job log.
 
       - alert: NetBoxSSHHostKeyMismatch
-        expr: max by (host, host_id, model, site, endpoint) (netbox_ssh_host_problem{problem="mismatch"}) > 0
+        expr: max by (device, host_id, model, site, endpoint) (netbox_ssh_host_problem{problem="mismatch"}) > 0
         labels:
           severity: critical
         annotations:
-          summary: "SSH host key of {{ $labels.host }} ({{ $labels.endpoint }}) changed"
+          summary: "SSH host key of {{ $labels.device }} ({{ $labels.endpoint }}) changed"
           description: >-
-            {{ $labels.host }} presents a key that differs from the approved one: reinstalled, hardware
+            {{ $labels.device }} presents a key that differs from the approved one: reinstalled, hardware
             replaced, or a man in the middle. Compare and approve it in NetBox (Host Keys > Mismatches).
 
       - alert: NetBoxSSHSignatureInvalid
-        expr: max by (host, host_id, model, site, endpoint) (netbox_ssh_host_problem{problem="signature_invalid"}) > 0
+        expr: max by (device, host_id, model, site, endpoint) (netbox_ssh_host_problem{problem="signature_invalid"}) > 0
         labels:
           severity: critical
         annotations:
-          summary: "Invalid SSH host key signature on {{ $labels.host }} ({{ $labels.endpoint }})"
+          summary: "Invalid SSH host key signature on {{ $labels.device }} ({{ $labels.endpoint }})"
           description: "The host could not prove it holds its host key at the last scan: possible man in the middle."
 
       - alert: NetBoxSSHRevokedKeySeen
-        expr: max by (host, host_id, model, site, endpoint) (netbox_ssh_host_problem{problem="revoked_seen"}) > 0
+        expr: max by (device, host_id, model, site, endpoint) (netbox_ssh_host_problem{problem="revoked_seen"}) > 0
         labels:
           severity: critical
         annotations:
-          summary: "{{ $labels.host }} ({{ $labels.endpoint }}) presents a revoked SSH host key"
+          summary: "{{ $labels.device }} ({{ $labels.endpoint }}) presents a revoked SSH host key"
           description: "A key revoked in NetBox is in use again: restored backup, old image, or a stolen key."
 
       - alert: NetBoxSSHHostUnreachable
         # Scans run every rescan_interval_hours, so this fires at the earliest one scan after the outage
-        expr: max by (host, host_id, model, site, endpoint) (netbox_ssh_host_problem{problem="unreachable"}) > 0
+        expr: max by (device, host_id, model, site, endpoint) (netbox_ssh_host_problem{problem="unreachable"}) > 0
         for: 1d
         labels:
           severity: info
         annotations:
-          summary: "{{ $labels.host }} ({{ $labels.endpoint }}) not reachable by SSH"
+          summary: "{{ $labels.device }} ({{ $labels.endpoint }}) not reachable by SSH"
           description: "The host has recorded host keys but did not answer the last scans (down, firewall, wrong IP?)."
 
   # Without metrics_host_problems: the same problems as fleet counts

@@ -96,7 +96,7 @@ def collect(user):
                 if p in HOST_PROBLEMS]
     if problems:
         gauge('host_problem', 'Hosts with a problem (one series per problem, host and endpoint; value: how many keys)',
-              ('problem', 'host', 'host_id', 'model', 'site', 'endpoint'), _host_problems(keys, scans, problems, cutoff))
+              ('problem', 'device', 'host_id', 'model', 'site', 'endpoint'), _host_problems(keys, scans, problems, cutoff))
 
     _rescan(gauge)
     return metrics
@@ -108,7 +108,7 @@ HOST_VALUES = ('device_id', 'device__name', 'device__site__slug',
 
 def _host_problems(keys, scans, problems, cutoff):
     """
-    Samples of netbox_ssh_host_problem: ((problem, host, host_id, model, site, endpoint), count).
+    Samples of netbox_ssh_host_problem: ((problem, device, host_id, model, site, endpoint), count); device is the device or VM name.
     """
     counts = Counter()
 

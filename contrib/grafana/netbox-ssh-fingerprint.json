@@ -655,7 +655,7 @@
         "type": "prometheus",
         "uid": "${datasource}"
       },
-      "description": "Hosts with a problem, one row per problem and endpoint. Needs metrics_host_problems in the plugin config; empty without it. The host links to NetBox.",
+      "description": "Hosts with a problem, one row per problem and endpoint. Needs metrics_host_problems in the plugin config; empty without it. The device (or VM) links to NetBox.",
       "gridPos": {
         "h": 9,
         "w": 12,
@@ -668,7 +668,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "label_replace(label_replace(max by (problem, host, host_id, model, site, endpoint) (netbox_ssh_host_problem{job=~\"$job\"}), \"path\", \"dcim/devices\", \"model\", \"device\"), \"path\", \"virtualization/virtual-machines\", \"model\", \"virtual_machine\")",
+          "expr": "label_replace(label_replace(max by (problem, device, host_id, model, site, endpoint) (netbox_ssh_host_problem{job=~\"$job\"}), \"path\", \"dcim/devices\", \"model\", \"device\"), \"path\", \"virtualization/virtual-machines\", \"model\", \"virtual_machine\")",
           "legendFormat": "__auto",
           "refId": "A",
           "instant": true,
@@ -688,7 +688,7 @@
             },
             "indexByName": {
               "problem": 0,
-              "host": 1,
+              "device": 1,
               "endpoint": 2,
               "site": 3,
               "Value": 4
@@ -711,7 +711,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "host"
+              "options": "device"
             },
             "properties": [
               {

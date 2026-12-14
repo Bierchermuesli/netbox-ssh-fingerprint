@@ -299,13 +299,15 @@ Scrape one target per pod or one through the service; the numbers are the same, 
 | `netbox_ssh_endpoints_pq_ready`, `…_weak_algorithms` | reachable endpoints with PQ key exchange, with weak algorithms |
 | `netbox_ssh_endpoints_signature_invalid` | endpoints with an invalid host key signature at the last scan |
 | `netbox_ssh_endpoints_without_scan` | endpoints with an active key but no successful scan |
-| `netbox_ssh_host_problem{problem,host,host_id,model,site,endpoint}` | per host, only with `metrics_host_problems` |
+| `netbox_ssh_host_problem{problem,device,host_id,model,site,endpoint}` | per host, only with `metrics_host_problems` |
 | `netbox_ssh_rescan_last_completed_timestamp_seconds`, `…_duration_seconds`, `…_success`, `…_total{kind}` | the last scheduled rescan |
 
 **Per host, for alerting:** `metrics_host_problems` lists the problems to expose per host, one series
 per problem, host and endpoint (value: the number of keys). Hosts without a problem have no series, so
 even 10'000 hosts stay a few series; a list of every host's state is what NetBox itself is for. The
-label is `host`, not `instance`, which Prometheus sets to the scrape target. With per-host problems
+host is in the label `device` (the device or VM name; `model` tells which), and only per-host series
+carry it, so a scrape can keep or drop them by that label. Not `instance`, which Prometheus sets to
+the scrape target. With per-host problems
 set, the open endpoint shows host names: set `metrics_token`.
 
 | Problem | |

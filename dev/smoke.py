@@ -744,7 +744,7 @@ try:
         mism = HostKeyFilterSet({'mismatch': 'true'}, HostKey.objects.all()).qs.first()
         lines = [line for line in body.splitlines() if line.startswith('netbox_ssh_host_problem{')]
         found = {line.split('problem="')[1].split('"')[0] for line in lines}
-        check(mism is not None and any('problem="mismatch"' in line and f'host="{mism.host.name}"' in line
+        check(mism is not None and any('problem="mismatch"' in line and f'device="{mism.host.name}"' in line
                                        and f'host_id="{mism.host.pk}"' in line for line in lines)
               and {'mismatch', 'pending', 'weak_key', 'revoked_seen', 'unreachable'} <= found,
               f'per-host problem metrics when configured ({len(lines)} series: {sorted(found)})')
