@@ -6,7 +6,7 @@
 groups:
   - name: netbox-ssh-fingerprint
     rules:
-      - alert: NetBoxSSHMetricsAbsent
+      - alert: SSHMetricsAbsent
         expr: absent(netbox_ssh_endpoints)
         for: 30m
         labels:
@@ -15,7 +15,7 @@ groups:
           summary: No SSH host key metrics from NetBox
           description: The scrape of /plugins/ssh-fingerprint/metrics/ returns nothing (NetBox down, scrape or token broken).
 
-      - alert: NetBoxSSHRescanStale
+      - alert: SSHRescanStale
         # Two days: adjust to about twice rescan_interval_hours
         expr: time() - max(netbox_ssh_rescan_last_completed_timestamp_seconds) > 2 * 86400
         for: 1h
@@ -25,7 +25,7 @@ groups:
           summary: The scheduled SSH host key rescan stopped running
           description: "Last rescan finished {{ $value | humanizeDuration }} ago. Check the NetBox rqworker and rescan_interval_hours."
 
-      - alert: NetBoxSSHRescanFailed
+      - alert: SSHRescanFailed
         expr: max(netbox_ssh_rescan_last_success) == 0
         labels:
           severity: warning
@@ -33,7 +33,7 @@ groups:
           summary: The last scheduled SSH host key rescan failed
           description: See Operations > Scan runs in NetBox and the job log.
 
-      - alert: NetBoxSSHHostKeyMismatch
+      - alert: SSHHostKeyMismatch
         expr: max by (device, host_id, model, site, endpoint) (netbox_ssh_host_problem{problem="mismatch"}) > 0
         labels:
           severity: critical
@@ -43,7 +43,7 @@ groups:
             {{ $labels.device }} presents a key that differs from the approved one: reinstalled, hardware
             replaced, or a man in the middle. Compare and approve it in NetBox (Host Keys > Mismatches).
 
-      - alert: NetBoxSSHSignatureInvalid
+      - alert: SSHSignatureInvalid
         expr: max by (device, host_id, model, site, endpoint) (netbox_ssh_host_problem{problem="signature_invalid"}) > 0
         labels:
           severity: critical
@@ -51,7 +51,7 @@ groups:
           summary: "Invalid SSH host key signature on {{ $labels.device }} ({{ $labels.endpoint }})"
           description: "The host could not prove it holds its host key at the last scan: possible man in the middle."
 
-      - alert: NetBoxSSHRevokedKeySeen
+      - alert: SSHRevokedKeySeen
         expr: max by (device, host_id, model, site, endpoint) (netbox_ssh_host_problem{problem="revoked_seen"}) > 0
         labels:
           severity: critical
@@ -59,7 +59,7 @@ groups:
           summary: "{{ $labels.device }} ({{ $labels.endpoint }}) presents a revoked SSH host key"
           description: "A key revoked in NetBox is in use again: restored backup, old image, or a stolen key."
 
-      - alert: NetBoxSSHHostUnreachable
+      - alert: SSHHostUnreachable
         # Scans run every rescan_interval_hours, so this fires at the earliest one scan after the outage
         expr: max by (device, host_id, model, site, endpoint) (netbox_ssh_host_problem{problem="unreachable"}) > 0
         for: 1d
@@ -72,7 +72,7 @@ groups:
   # Without metrics_host_problems: the same problems as fleet counts
   - name: netbox-ssh-fingerprint-fleet
     rules:
-      - alert: NetBoxSSHMismatches
+      - alert: SSHMismatches
         expr: max(netbox_ssh_host_keys_mismatched) > 0
         labels:
           severity: critical
@@ -80,7 +80,7 @@ groups:
           summary: "{{ $value }} SSH host key(s) differ from the approved key"
           description: Compare and approve them in NetBox (Host Keys > Mismatches).
 
-      - alert: NetBoxSSHSignaturesInvalid
+      - alert: SSHSignaturesInvalid
         expr: max(netbox_ssh_endpoints_signature_invalid) > 0
         labels:
           severity: critical
