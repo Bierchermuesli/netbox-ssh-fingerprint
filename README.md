@@ -303,6 +303,11 @@ Scrape one target per pod or one through the service; the numbers are the same, 
 An alert on `time() - netbox_ssh_rescan_last_completed_timestamp_seconds` catches a rescan that stopped
 running.
 
+A Grafana dashboard is in [contrib/grafana/netbox-ssh-fingerprint.json](contrib/grafana/netbox-ssh-fingerprint.json):
+what needs action (mismatches, invalid signatures, pending, duplicates, weak keys, hosts without key),
+the fleet (post-quantum readiness, reachability, key types) and the scheduled rescan. Variables: the
+Prometheus data source, the scrape `job`, and the NetBox URL, which the panels link to.
+
 ## Algorithm policy
 
 Which algorithms count as weak and which key exchanges as post-quantum is generated from the
