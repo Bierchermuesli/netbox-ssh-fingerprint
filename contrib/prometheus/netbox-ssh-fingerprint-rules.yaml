@@ -1,0 +1,89 @@
+# Alert rules for the netbox-ssh-fingerprint metrics (Prometheus or vmalert rule file).
+# Every pod returns the same numbers: aggregate with max(), never sum().
+# The host alerts need metrics_host_problems, e.g.
+#   ['mismatch', 'signature_invalid', 'revoked_seen', 'unreachable']
+# Without it, use the fleet alerts at the end instead (counts, no host names).
+groups:
+  - name: netbox-ssh-fingerprint
+    rules:
+      - alert: NetBoxSSHMetricsAbsent
+        expr: absent(netbox_ssh_endpoints)
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: No SSH host key metrics from NetBox
+          description: The scrape of /plugins/ssh-fingerprint/metrics/ returns nothing (NetBox down, scrape or token broken).
+
+      - alert: NetBoxSSHRescanStale
+        # Two days: adjust to about twice rescan_interval_hours
+        expr: time() - max(netbox_ssh_rescan_last_completed_timestamp_seconds) > 2 * 86400
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: The scheduled SSH host key rescan stopped running
+          description: "Last rescan finished {{ $value | humanizeDuration }} ago. Check the NetBox rqworker and rescan_interval_hours."
+
+      - alert: NetBoxSSHRescanFailed
+        expr: max(netbox_ssh_rescan_last_success) == 0
+        labels:
+          severity: warning
+        annotations:
+          summary: The last scheduled SSH host key rescan failed
+          description: See Operations > Scan runs in NetBox and the job log.
+
+      - alert: NetBoxSSHHostKeyMismatch
+        expr: max by (host, host_id, model, site, endpoint) (netbox_ssh_host_problem{problem="mismatch"}) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "SSH host key of {{ $labels.host }} ({{ $labels.endpoint }}) changed"
+          description: >-
+            {{ $labels.host }} presents a key that differs from the approved one: reinstalled, hardware
+            replaced, or a man in the middle. Compare and approve it in NetBox (Host Keys > Mismatches).
+
+      - alert: NetBoxSSHSignatureInvalid
+        expr: max by (host, host_id, model, site, endpoint) (netbox_ssh_host_problem{problem="signature_invalid"}) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "Invalid SSH host key signature on {{ $labels.host }} ({{ $labels.endpoint }})"
+          description: "The host could not prove it holds its host key at the last scan: possible man in the middle."
+
+      - alert: NetBoxSSHRevokedKeySeen
+        expr: max by (host, host_id, model, site, endpoint) (netbox_ssh_host_problem{problem="revoked_seen"}) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.host }} ({{ $labels.endpoint }}) presents a revoked SSH host key"
+          description: "A key revoked in NetBox is in use again: restored backup, old image, or a stolen key."
+
+      - alert: NetBoxSSHHostUnreachable
+        # Scans run every rescan_interval_hours, so this fires at the earliest one scan after the outage
+        expr: max by (host, host_id, model, site, endpoint) (netbox_ssh_host_problem{problem="unreachable"}) > 0
+        for: 1d
+        labels:
+          severity: info
+        annotations:
+          summary: "{{ $labels.host }} ({{ $labels.endpoint }}) not reachable by SSH"
+          description: "The host has recorded host keys but did not answer the last scans (down, firewall, wrong IP?)."
+
+  # Without metrics_host_problems: the same problems as fleet counts
+  - name: netbox-ssh-fingerprint-fleet
+    rules:
+      - alert: NetBoxSSHMismatches
+        expr: max(netbox_ssh_host_keys_mismatched) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $value }} SSH host key(s) differ from the approved key"
+          description: Compare and approve them in NetBox (Host Keys > Mismatches).
+
+      - alert: NetBoxSSHSignaturesInvalid
+        expr: max(netbox_ssh_endpoints_signature_invalid) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $value }} endpoint(s) with an invalid SSH host key signature"
+          description: Possible man in the middle; see the Scan runs page in NetBox.

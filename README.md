@@ -187,6 +187,7 @@ SSH ports of the hosts.
 | `scan_workers` | `16` | Hosts scanned at the same time by the rescan and "Fetch these hosts". |
 | `metrics_token` | `''` | If set, `/plugins/ssh-fingerprint/metrics/` needs `Authorization: Bearer <token>`. |
 | `metrics_cache_seconds` | `60` | How long `/plugins/ssh-fingerprint/metrics/` reuses its numbers. |
+| `metrics_host_problems` | `[]` | Problems to expose per host as `netbox_ssh_host_problem` (see [Metrics](#metrics)). Empty means off. |
 | `auto_accept_statuses` | `['planned', 'staged']` | Host statuses whose first key of each type is accepted without approval. |
 
 Scope rules: an empty include list means all. A role or platform includes its child roles or
@@ -268,7 +269,7 @@ How to use the file with OpenSSH, Ansible, Netmiko and Paramiko: [docs/clients.m
 
 Prometheus metrics, computed from the database at scrape time, so every pod and process returns the
 same numbers. NetBox's own `/metrics` is not used: in multi-process mode it ignores plugin collectors.
-The metrics hold counts only, no host names.
+The metrics hold counts only, no host names, unless `metrics_host_problems` is set.
 
 - `/plugins/ssh-fingerprint/metrics/`: all hosts, for scraping the pod directly (port 8080). Open like
   NetBox's `/metrics`, unless `metrics_token` is set; then send `Authorization: Bearer <token>`. Cached
@@ -298,10 +299,33 @@ Scrape one target per pod or one through the service; the numbers are the same, 
 | `netbox_ssh_endpoints_pq_ready`, `…_weak_algorithms` | reachable endpoints with PQ key exchange, with weak algorithms |
 | `netbox_ssh_endpoints_signature_invalid` | endpoints with an invalid host key signature at the last scan |
 | `netbox_ssh_endpoints_without_scan` | endpoints with an active key but no successful scan |
+| `netbox_ssh_host_problem{problem,host,host_id,model,site,endpoint}` | per host, only with `metrics_host_problems` |
 | `netbox_ssh_rescan_last_completed_timestamp_seconds`, `…_duration_seconds`, `…_success`, `…_total{kind}` | the last scheduled rescan |
 
-An alert on `time() - netbox_ssh_rescan_last_completed_timestamp_seconds` catches a rescan that stopped
-running.
+**Per host, for alerting:** `metrics_host_problems` lists the problems to expose per host, one series
+per problem, host and endpoint (value: the number of keys). Hosts without a problem have no series, so
+even 10'000 hosts stay a few series; a list of every host's state is what NetBox itself is for. The
+label is `host`, not `instance`, which Prometheus sets to the scrape target. With per-host problems
+set, the open endpoint shows host names: set `metrics_token`.
+
+| Problem | |
+|---|---|
+| `mismatch` | a pending key differs from the active key of its type |
+| `signature_invalid` | the host key signature was invalid at the last scan |
+| `revoked_seen` | presented a revoked key at the last scan |
+| `unreachable` | not reachable at the last scan, with host keys recorded (SSH ran there) |
+| `pending` | a new key waits for approval (mismatches not included) |
+| `weak_key` | an active DSA key or RSA key below 2048 bit |
+| `duplicate` | a key also on other hosts, not marked as shared |
+| `stale` | an active key not seen by a scan for `stale_days` |
+
+```python
+'metrics_host_problems': ['mismatch', 'signature_invalid', 'revoked_seen', 'unreachable'],
+```
+
+Alert rules are in [contrib/prometheus/netbox-ssh-fingerprint-rules.yaml](contrib/prometheus/netbox-ssh-fingerprint-rules.yaml):
+metrics missing, rescan stopped or failed, and per host mismatch, invalid signature, revoked key seen
+and unreachable; plus the same as fleet counts for setups without per-host problems.
 
 A Grafana dashboard is in [contrib/grafana/netbox-ssh-fingerprint.json](contrib/grafana/netbox-ssh-fingerprint.json):
 what needs action (mismatches, invalid signatures, pending, duplicates, weak keys, hosts without key),

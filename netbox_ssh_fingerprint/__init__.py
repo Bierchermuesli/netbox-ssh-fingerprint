@@ -47,6 +47,9 @@ class SSHFingerprintConfig(PluginConfig):
         # "Authorization: Bearer <token>"; cached this many seconds
         'metrics_token': '',
         'metrics_cache_seconds': 60,
+        # Per-host series netbox_ssh_host_problem{problem,host,...} for these problems, for alerting;
+        # empty = off. Hosts without a problem have no series. See metrics.HOST_PROBLEMS.
+        'metrics_host_problems': [],
         # Host statuses for which the first key of each type is accepted without approval
         'auto_accept_statuses': ['planned', 'staged'],
     }

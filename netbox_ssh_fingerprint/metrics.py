@@ -4,12 +4,15 @@ and process gives the same numbers. Not in NetBox's /metrics, which in multi-pro
 collectors. Two endpoints:
 
 - /plugins/ssh-fingerprint/metrics/: all hosts, for scraping the pod directly. Open unless metrics_token
-  is set (then "Authorization: Bearer <token>"); counts only, no host names. Cached metrics_cache_seconds.
+  is set (then "Authorization: Bearer <token>"); counts only, no host names unless metrics_host_problems
+  is set. Cached metrics_cache_seconds.
 - /api/plugins/ssh-fingerprint/metrics/: limited to what the API token's user may view.
 """
 import time
 
 from datetime import timedelta
+
+from collections import Counter
 
 from django.db.models import Count, Exists, OuterRef, Q
 from django.utils import timezone
@@ -23,6 +26,17 @@ from .probe import SIGNATURE_INVALID
 from .reports import EVERYTHING, hosts_without_key, scans_in_scope, visible
 
 PREFIX = 'netbox_ssh'
+# Problems metrics_host_problems can list: one series per host (and endpoint) that has the problem
+HOST_PROBLEMS = {
+    'mismatch': 'a pending key differs from the active key of its type',
+    'signature_invalid': 'the host key signature was invalid at the last scan',
+    'revoked_seen': 'presented a revoked key at the last scan',
+    'unreachable': 'not reachable at the last scan, with host keys recorded (SSH ran there)',
+    'pending': 'a new key waits for approval (mismatches not included)',
+    'weak_key': 'an active DSA key or RSA key below 2048 bit',
+    'duplicate': 'a key also on other hosts, not marked as shared',
+    'stale': 'an active key not seen by a scan for stale_days',
+}
 RESCAN_JOB = 'Rescan SSH host keys'
 
 
@@ -78,8 +92,62 @@ def collect(user):
     gauge('endpoints_without_scan', 'Endpoints with an active key but no successful scan',
           samples=[((), without_scan)])
 
+    problems = [p for p in get_plugin_config('netbox_ssh_fingerprint', 'metrics_host_problems') or []
+                if p in HOST_PROBLEMS]
+    if problems:
+        gauge('host_problem', 'Hosts with a problem (one series per problem, host and endpoint; value: how many keys)',
+              ('problem', 'host', 'host_id', 'model', 'site', 'endpoint'), _host_problems(keys, scans, problems, cutoff))
+
     _rescan(gauge)
     return metrics
+
+
+HOST_VALUES = ('device_id', 'device__name', 'device__site__slug',
+               'virtual_machine_id', 'virtual_machine__name', 'virtual_machine__site__slug', 'endpoint')
+
+
+def _host_problems(keys, scans, problems, cutoff):
+    """
+    Samples of netbox_ssh_host_problem: ((problem, host, host_id, model, site, endpoint), count).
+    """
+    counts = Counter()
+
+    def add(problem, rows):
+        for dev_id, dev_name, dev_site, vm_id, vm_name, vm_site, endpoint in rows:
+            if dev_id:
+                labels = (dev_name or f'device {dev_id}', str(dev_id), 'device', dev_site or '')
+            else:
+                labels = (vm_name or f'vm {vm_id}', str(vm_id), 'virtual_machine', vm_site or '')
+            counts[(problem, *labels, endpoint)] += 1
+
+    active = keys.filter(status=HostKeyStatusChoices.ACTIVE)
+    mismatched = HostKeyFilterSet({'mismatch': 'true'}, keys).qs
+    same_scan = EndpointScan.objects.filter(
+        Q(device=OuterRef('device'), device__isnull=False)
+        | Q(virtual_machine=OuterRef('virtual_machine'), virtual_machine__isnull=False),
+        endpoint=OuterRef('endpoint'),
+    )
+    key_problems = {
+        'mismatch': lambda: mismatched,
+        'pending': lambda: keys.filter(status=HostKeyStatusChoices.PENDING).exclude(pk__in=mismatched.values('pk')),
+        'weak_key': lambda: active.filter(WEAK_Q),
+        'duplicate': lambda: HostKeyFilterSet({'duplicate': 'true'}, keys).qs.filter(shared=False),
+        'stale': lambda: active.filter(last_seen__lt=cutoff),
+        # last_seen is set to the scan time when a scan sees the key
+        'revoked_seen': lambda: keys.filter(status=HostKeyStatusChoices.REVOKED).filter(
+            Exists(same_scan.filter(scanned_at__lte=OuterRef('last_seen')))),
+    }
+    for problem in problems:
+        if problem in key_problems:
+            add(problem, key_problems[problem]().order_by().values_list(*HOST_VALUES))
+    if 'signature_invalid' in problems:
+        add('signature_invalid', scans.filter(error__contains=SIGNATURE_INVALID).order_by().values_list(*HOST_VALUES))
+    if 'unreachable' in problems:
+        known = HostKey.objects.filter(
+            Q(device=OuterRef('device'), device__isnull=False)
+            | Q(virtual_machine=OuterRef('virtual_machine'), virtual_machine__isnull=False))
+        add('unreachable', scans.filter(reachable=False).filter(Exists(known)).order_by().values_list(*HOST_VALUES))
+    return sorted(counts.items())
 
 
 def _rescan(gauge):

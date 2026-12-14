@@ -732,6 +732,20 @@ try:
         body = r.content.decode()
         check(r.status_code == 200 and metric(body, 'host_keys{') == total and 'lab-ssh' not in body,
               f'open metrics: all keys without login, no host names ({r.status_code}, {metric(body, "host_keys{")})')
+        from netbox_ssh_fingerprint.filtersets import HostKeyFilterSet
+        from netbox_ssh_fingerprint.metrics import HOST_PROBLEMS
+        open_config['metrics_host_problems'] = list(HOST_PROBLEMS)
+        try:
+            body = Client().get('/plugins/ssh-fingerprint/metrics/').content.decode()
+        finally:
+            open_config['metrics_host_problems'] = []
+        mism = HostKeyFilterSet({'mismatch': 'true'}, HostKey.objects.all()).qs.first()
+        lines = [line for line in body.splitlines() if line.startswith('netbox_ssh_host_problem{')]
+        found = {line.split('problem="')[1].split('"')[0] for line in lines}
+        check(mism is not None and any('problem="mismatch"' in line and f'host="{mism.host.name}"' in line
+                                       and f'host_id="{mism.host.pk}"' in line for line in lines)
+              and {'mismatch', 'pending', 'weak_key', 'revoked_seen', 'unreachable'} <= found,
+              f'per-host problem metrics when configured ({len(lines)} series: {sorted(found)})')
         open_config['metrics_token'] = 's3cret'
         try:
             denied = Client().get('/plugins/ssh-fingerprint/metrics/').status_code
