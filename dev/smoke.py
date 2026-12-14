@@ -728,6 +728,8 @@ try:
         check(r.status_code == 403, f'metrics need the view permission ({r.status_code})')
         open_config = settings.PLUGINS_CONFIG['netbox_ssh_fingerprint']
         open_config['metrics_cache_seconds'] = 0
+        configured_problems = open_config.get('metrics_host_problems', [])
+        open_config['metrics_host_problems'] = []  # the dev config sets some, for the dashboard
         r = Client().get('/plugins/ssh-fingerprint/metrics/')
         body = r.content.decode()
         check(r.status_code == 200 and metric(body, 'host_keys{') == total and 'lab-ssh' not in body,
@@ -738,7 +740,7 @@ try:
         try:
             body = Client().get('/plugins/ssh-fingerprint/metrics/').content.decode()
         finally:
-            open_config['metrics_host_problems'] = []
+            open_config['metrics_host_problems'] = configured_problems
         mism = HostKeyFilterSet({'mismatch': 'true'}, HostKey.objects.all()).qs.first()
         lines = [line for line in body.splitlines() if line.startswith('netbox_ssh_host_problem{')]
         found = {line.split('problem="')[1].split('"')[0] for line in lines}
