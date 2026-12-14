@@ -328,7 +328,8 @@ metrics missing, rescan stopped or failed, and per host mismatch, invalid signat
 and unreachable; plus the same as fleet counts for setups without per-host problems.
 
 A Grafana dashboard is in [contrib/grafana/netbox-ssh-fingerprint.json](contrib/grafana/netbox-ssh-fingerprint.json):
-what needs action (mismatches, invalid signatures, pending, duplicates, weak keys, hosts without key),
+what needs action (mismatches, invalid signatures, pending, duplicates, weak keys, hosts without key,
+and a table of the problem hosts when `metrics_host_problems` is set),
 the fleet (post-quantum readiness, reachability, key types) and the scheduled rescan. Variables: the
 Prometheus data source, the scrape `job`, and the NetBox URL, which the panels link to.
 

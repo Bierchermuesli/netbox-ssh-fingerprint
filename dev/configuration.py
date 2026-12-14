@@ -6,5 +6,7 @@ PLUGINS_CONFIG = {
         # Servers without SSH
         "platforms_exclude": ["windows"],
         "domain_suffixes": [],
+        # Per-host problem series for the contrib dashboard and alert rules
+        "metrics_host_problems": ["mismatch", "signature_invalid", "revoked_seen", "unreachable", "duplicate"],
     },
 }

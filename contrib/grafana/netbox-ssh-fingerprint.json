@@ -561,8 +561,8 @@
         "uid": "${datasource}"
       },
       "gridPos": {
-        "h": 8,
-        "w": 24,
+        "h": 9,
+        "w": 12,
         "x": 0,
         "y": 5
       },
@@ -648,21 +648,184 @@
       }
     },
     {
-      "type": "row",
+      "type": "table",
       "id": 9,
+      "title": "Problem hosts",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Hosts with a problem, one row per problem and endpoint. Needs metrics_host_problems in the plugin config; empty without it. The host links to NetBox.",
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 5
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "label_replace(label_replace(max by (problem, host, host_id, model, site, endpoint) (netbox_ssh_host_problem{job=~\"$job\"}), \"path\", \"dcim/devices\", \"model\", \"device\"), \"path\", \"virtualization/virtual-machines\", \"model\", \"virtual_machine\")",
+          "legendFormat": "__auto",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "host_id": true,
+              "path": true,
+              "model": true
+            },
+            "indexByName": {
+              "problem": 0,
+              "host": 1,
+              "endpoint": 2,
+              "site": 3,
+              "Value": 4
+            },
+            "renameByName": {
+              "Value": "keys"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "filterable": true
+          },
+          "noValue": "No problem hosts"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "host"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Open in NetBox",
+                    "url": "${netbox}/${__data.fields.path}/${__data.fields.host_id}/",
+                    "targetBlank": true
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "problem"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "mismatch": {
+                        "color": "red",
+                        "index": 0
+                      },
+                      "signature_invalid": {
+                        "color": "red",
+                        "index": 1
+                      },
+                      "revoked_seen": {
+                        "color": "red",
+                        "index": 2
+                      },
+                      "unreachable": {
+                        "color": "orange",
+                        "index": 3
+                      },
+                      "duplicate": {
+                        "color": "orange",
+                        "index": 4
+                      },
+                      "pending": {
+                        "color": "yellow",
+                        "index": 5
+                      },
+                      "weak_key": {
+                        "color": "yellow",
+                        "index": 6
+                      },
+                      "stale": {
+                        "color": "yellow",
+                        "index": 7
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "keys"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 70
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        },
+        "sortBy": [
+          {
+            "displayName": "problem",
+            "desc": false
+          }
+        ]
+      }
+    },
+    {
+      "type": "row",
+      "id": 10,
       "title": "Fleet",
       "collapsed": false,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 13
+        "y": 14
       },
       "panels": []
     },
     {
       "type": "stat",
-      "id": 10,
+      "id": 11,
       "title": "Post-quantum ready",
       "description": "Reachable endpoints offering a post-quantum hybrid key exchange (ML-KEM, sntrup761).",
       "datasource": {
@@ -673,7 +836,7 @@
         "h": 4,
         "w": 4,
         "x": 0,
-        "y": 14
+        "y": 15
       },
       "targets": [
         {
@@ -741,7 +904,7 @@
     },
     {
       "type": "stat",
-      "id": 11,
+      "id": 12,
       "title": "Reachable endpoints",
       "description": "Endpoints that answered at the last scan.",
       "datasource": {
@@ -752,7 +915,7 @@
         "h": 4,
         "w": 4,
         "x": 4,
-        "y": 14
+        "y": 15
       },
       "targets": [
         {
@@ -812,7 +975,7 @@
     },
     {
       "type": "stat",
-      "id": 12,
+      "id": 13,
       "title": "Unreachable endpoints",
       "description": "Endpoints that did not answer at the last scan.",
       "datasource": {
@@ -823,7 +986,7 @@
         "h": 4,
         "w": 4,
         "x": 8,
-        "y": 14
+        "y": 15
       },
       "targets": [
         {
@@ -887,7 +1050,7 @@
     },
     {
       "type": "stat",
-      "id": 13,
+      "id": 14,
       "title": "Weak algorithms offered",
       "description": "Reachable endpoints offering algorithms rated broken or weak (SHA-1, 1024-bit DH, CBC, 3DES, ...).",
       "datasource": {
@@ -898,7 +1061,7 @@
         "h": 4,
         "w": 4,
         "x": 12,
-        "y": 14
+        "y": 15
       },
       "targets": [
         {
@@ -962,7 +1125,7 @@
     },
     {
       "type": "stat",
-      "id": 14,
+      "id": 15,
       "title": "Stale keys",
       "description": "Active keys no scan has seen for stale_days.",
       "datasource": {
@@ -973,7 +1136,7 @@
         "h": 4,
         "w": 4,
         "x": 16,
-        "y": 14
+        "y": 15
       },
       "targets": [
         {
@@ -1037,7 +1200,7 @@
     },
     {
       "type": "stat",
-      "id": 15,
+      "id": 16,
       "title": "Never scanned",
       "description": "Active keys no scan has seen (imported or added by hand).",
       "datasource": {
@@ -1048,7 +1211,7 @@
         "h": 4,
         "w": 4,
         "x": 20,
-        "y": 14
+        "y": 15
       },
       "targets": [
         {
@@ -1112,7 +1275,7 @@
     },
     {
       "type": "piechart",
-      "id": 16,
+      "id": 17,
       "title": "Active host keys by type",
       "description": "Active keys per key type, host and OOB endpoints together.",
       "datasource": {
@@ -1123,7 +1286,7 @@
         "h": 9,
         "w": 8,
         "x": 0,
-        "y": 18
+        "y": 19
       },
       "targets": [
         {
@@ -1294,7 +1457,7 @@
     },
     {
       "type": "timeseries",
-      "id": 17,
+      "id": 18,
       "title": "Post-quantum readiness",
       "description": "Share of reachable endpoints.",
       "datasource": {
@@ -1305,7 +1468,7 @@
         "h": 9,
         "w": 8,
         "x": 8,
-        "y": 18
+        "y": 19
       },
       "targets": [
         {
@@ -1364,7 +1527,7 @@
     },
     {
       "type": "timeseries",
-      "id": 18,
+      "id": 19,
       "title": "Host keys by status",
       "description": "All recorded keys by status.",
       "datasource": {
@@ -1375,7 +1538,7 @@
         "h": 9,
         "w": 8,
         "x": 16,
-        "y": 18
+        "y": 19
       },
       "targets": [
         {
@@ -1470,20 +1633,20 @@
     },
     {
       "type": "row",
-      "id": 19,
+      "id": 20,
       "title": "Scheduled rescan",
       "collapsed": false,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 27
+        "y": 28
       },
       "panels": []
     },
     {
       "type": "stat",
-      "id": 20,
+      "id": 21,
       "title": "Last rescan",
       "description": "Time since the last scheduled rescan finished. Red after two days: the rescan stopped (check the rqworker and rescan_interval_hours).",
       "datasource": {
@@ -1494,7 +1657,7 @@
         "h": 4,
         "w": 6,
         "x": 0,
-        "y": 28
+        "y": 29
       },
       "targets": [
         {
@@ -1562,7 +1725,7 @@
     },
     {
       "type": "stat",
-      "id": 21,
+      "id": 22,
       "title": "Duration",
       "description": "How long the last rescan took.",
       "datasource": {
@@ -1573,7 +1736,7 @@
         "h": 4,
         "w": 6,
         "x": 6,
-        "y": 28
+        "y": 29
       },
       "targets": [
         {
@@ -1633,7 +1796,7 @@
     },
     {
       "type": "stat",
-      "id": 22,
+      "id": 23,
       "title": "Result",
       "description": "Whether the last rescan completed or failed.",
       "datasource": {
@@ -1644,7 +1807,7 @@
         "h": 4,
         "w": 6,
         "x": 12,
-        "y": 28
+        "y": 29
       },
       "targets": [
         {
@@ -1721,7 +1884,7 @@
     },
     {
       "type": "stat",
-      "id": 23,
+      "id": 24,
       "title": "Endpoints scanned",
       "description": "Endpoints the last rescan connected to.",
       "datasource": {
@@ -1732,7 +1895,7 @@
         "h": 4,
         "w": 6,
         "x": 18,
-        "y": 28
+        "y": 29
       },
       "targets": [
         {
@@ -1792,7 +1955,7 @@
     },
     {
       "type": "bargauge",
-      "id": 24,
+      "id": 25,
       "title": "Last rescan totals",
       "datasource": {
         "type": "prometheus",
@@ -1803,7 +1966,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 32
+        "y": 33
       },
       "targets": [
         {
@@ -1913,7 +2076,7 @@
     },
     {
       "type": "timeseries",
-      "id": 25,
+      "id": 26,
       "title": "Rescan duration",
       "description": "Duration of the last rescan, over time.",
       "datasource": {
@@ -1924,7 +2087,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 32
+        "y": 33
       },
       "targets": [
         {
