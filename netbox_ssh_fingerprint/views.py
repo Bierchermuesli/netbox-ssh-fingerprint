@@ -5,7 +5,7 @@ from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db.models import Count
+from django.db.models import Count, Q
 from django.http import Http404, HttpResponse, HttpResponseNotModified
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -92,8 +92,8 @@ class HostKeyView(generic.ObjectView):
             CustomFieldsPanel(),
         ],
         right_panels=[
+            panels.TemplatePanel('netbox_ssh_fingerprint/panels/host_keys.html', title=_('Keys of this host')),
             panels.TemplatePanel('netbox_ssh_fingerprint/panels/hostkey_material.html', title=_('Key')),
-            panels.TemplatePanel('netbox_ssh_fingerprint/panels/host_keys.html', title=_('Other keys of this host')),
             panels.CommentsPanel(),
         ],
     )
@@ -140,18 +140,19 @@ class HostKeyView(generic.ObjectView):
     @staticmethod
     def host_keys(user, key):
         """
-        The host's other keys (revoked left out) and its pending keys sorted for "Approve new keys".
+        The host's keys, this one included (other revoked keys left out), and its pending keys sorted
+        for "Approve new keys".
         """
         host = key.host
         if host is None:
             return None
-        keys = mark_mismatches(list(HostKey.objects.restrict(user, 'view').filter(key.host_filter()).exclude(
-            status=HostKeyStatusChoices.REVOKED).select_related('device', 'virtual_machine').order_by(
-            'endpoint', 'key_type', 'status')))
+        keys = mark_mismatches(list(HostKey.objects.restrict(user, 'view').filter(key.host_filter()).filter(
+            ~Q(status=HostKeyStatusChoices.REVOKED) | Q(pk=key.pk)).select_related('device', 'virtual_machine')
+            .order_by('endpoint', 'key_type', 'status')))
         return {
             'host': host,
             'model_name': host._meta.model_name,
-            'others': [k for k in keys if k.pk != key.pk],
+            'keys': keys,
             'approval': host_approval(keys),
         }
 

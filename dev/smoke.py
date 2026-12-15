@@ -242,7 +242,7 @@ try:
                                          public_key=openssh(ed.Ed25519PrivateKey.generate()))
         card = c.get(fresh.get_absolute_url()).content.decode()
         page = c.get(new_keys[0].get_absolute_url()).content.decode()
-        check('Approve 3 new keys' in card and 'Approve 3 new keys' in page and 'Other keys of this host' in page
+        check('Approve 3 new keys' in card and 'Approve 3 new keys' in page and 'Keys of this host' in page
               and new_keys[1].fingerprint_sha256 in page and 'compare and approve separately' in page,
               'host card and key page offer approving the 3 new keys, the mismatch listed apart')
         r = c.post(f'/plugins/ssh-fingerprint/approve/device/{fresh.pk}/',
