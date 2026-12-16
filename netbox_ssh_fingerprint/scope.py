@@ -39,7 +39,13 @@ def _rules(model):
 
 
 def _with_children(model, slugs):
-    return model.objects.get_queryset_descendants(model.objects.filter(slug__in=slugs), include_self=True)
+    nodes = model.objects.filter(slug__in=slugs)
+    if hasattr(model.objects, 'get_queryset_descendants'):  # MPTT, NetBox before 4.7
+        return model.objects.get_queryset_descendants(nodes, include_self=True)
+    q = Q(pk__in=[])  # ltree, NetBox 4.7 and later
+    for node in nodes:
+        q |= Q(pk__in=node.get_descendants(include_self=True).values('pk'))
+    return model.objects.filter(q).values('pk')
 
 
 def scope_filter(model):
