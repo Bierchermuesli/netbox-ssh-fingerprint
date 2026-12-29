@@ -778,6 +778,11 @@ try:
         check(metric(body, 'rescan_interval_seconds') == 3600
               and metric(body, 'rescan_next_run_timestamp_seconds') == again.scheduled.timestamp(),
               'metrics show the rescan schedule; the lost run is not the last rescan')
+        plugin_config['metrics_enabled'] = False
+        check(api.get('/api/plugins/ssh-fingerprint/metrics/').status_code == 404
+              and Client().get('/plugins/ssh-fingerprint/metrics/').status_code == 404,
+              'metrics_enabled False: both metrics endpoints 404')
+        plugin_config['metrics_enabled'] = True
         plugin_config['rescan_interval_hours'] = 0
         stoken = Token(user=site_op, version=1)
         stoken.save()

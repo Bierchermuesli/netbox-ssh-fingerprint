@@ -694,6 +694,8 @@ def metrics_view(request):
     Prometheus metrics of all hosts (counts only), open like NetBox's /metrics unless metrics_token is set.
     """
     from netbox.plugins import get_plugin_config
+    if not get_plugin_config('netbox_ssh_fingerprint', 'metrics_enabled'):
+        raise Http404
     token = get_plugin_config('netbox_ssh_fingerprint', 'metrics_token')
     if token and request.headers.get('Authorization') != f'Bearer {token}':
         return HttpResponse('metrics_token required', status=403, content_type='text/plain')

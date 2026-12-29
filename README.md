@@ -214,6 +214,7 @@ with a hint to the new ones.
 | `rescan_interval_hours` | `0` | Rescan all hosts in scope every so many hours; `0` = off. |
 | `rescan_user` | `''` | NetBox user the rescan's changes are logged under; empty = not in the changelog. |
 | `scan_workers` | `16` | Hosts scanned at the same time by the rescan and "Fetch these hosts". |
+| `metrics_enabled` | `True` | `False` turns both metrics endpoints off (404). |
 | `metrics_token` | `''` | If set, `/plugins/ssh-fingerprint/metrics/` needs `Authorization: Bearer <token>`. |
 | `metrics_cache_seconds` | `60` | How long `/plugins/ssh-fingerprint/metrics/` reuses its numbers. |
 | `metrics_host_problems` | `[]` | Problems to expose per host as `netbox_ssh_host_problem` (see [Metrics](#metrics)). Empty means off. |

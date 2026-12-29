@@ -232,6 +232,9 @@ class MetricsView(APIView):
 
     @extend_schema(responses={(200, 'text/plain'): OpenApiTypes.STR})
     def get(self, request):
+        from netbox.plugins import get_plugin_config
+        if not get_plugin_config('netbox_ssh_fingerprint', 'metrics_enabled'):
+            raise Http404
         if not request.user.has_perm('netbox_ssh_fingerprint.view_hostkey'):
             raise APIPermissionDenied()
         try:

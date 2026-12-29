@@ -50,6 +50,8 @@ class SSHFingerprintConfig(PluginConfig):
         'rescan_user': '',
         # Hosts scanned at the same time by the rescan and the bulk fetch
         'scan_workers': 16,
+        # Both metrics endpoints; False = 404
+        'metrics_enabled': True,
         # /plugins/ssh-fingerprint/metrics/ (all hosts, counts only): open unless a token is set, then
         # "Authorization: Bearer <token>"; cached this many seconds
         'metrics_token': '',
