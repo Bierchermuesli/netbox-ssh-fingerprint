@@ -552,6 +552,20 @@ try:
               'scan results: new key of a host in operation waits for approval')
         check(not HostKey.objects.filter(device__name='rt-core-02', status='revoked', source='scan').exists(),
               'scan results ignore @revoked lines')
+        def journaled(host, kind):
+            return JournalEntry.objects.filter(assigned_object_id=host.pk, kind=kind,
+                                               comments__contains='reported by scan results').count()
+        zh = Device.objects.get(name='srv-zh-02')
+        check(journaled(ed.device, 'warning') == 1 and journaled(zh, 'danger') == 1,
+              'scan results: mismatch and revoked key journaled, with who reported them')
+        plugin_config = settings.PLUGINS_CONFIG['netbox_ssh_fingerprint']
+        plugin_config['journal_entries'] = False
+        try:
+            api.post('/api/plugins/ssh-fingerprint/import-known-hosts/',
+                     {'data': f'{ed.device.name} {fresh()}', 'mode': 'scan'}, content_type='application/json')
+            check(journaled(ed.device, 'warning') == 1, 'journal_entries off: no journal entry')
+        finally:
+            plugin_config['journal_entries'] = True
 
         # A user who may add keys but not approve them: new keys must stay pending
         clerk = User.objects.create_user('clerk', password='x')

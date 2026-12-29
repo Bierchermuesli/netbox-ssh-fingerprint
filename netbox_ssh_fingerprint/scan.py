@@ -161,36 +161,41 @@ def scan_host(host, logger=None, prober=probe, user=None):
     return results
 
 
-def journal(host, out, previous_error='', logger=None):
+def journal(host, out, previous_error='', logger=None, origin=None, user=None):
     """
     Journal entries on the host for rare, security relevant events, each once: a new mismatching key,
     a revoked key presented again, an invalid signature (not again while it persists). Unreachable
     hosts and new keys are left out: they would flood the journal, and new keys are in the changelog.
+    origin says who saw the keys when it was not NetBox (scan results from outside); default the
+    address NetBox connected to. Off with the journal_entries setting.
     """
+    if not get_plugin_config('netbox_ssh_fingerprint', 'journal_entries'):
+        return
     from extras.choices import JournalEntryKindChoices
     from extras.models import JournalEntry
     from netbox.context import current_request
 
     where = 'OOB' if out.endpoint == HostKeyEndpointChoices.OOB else 'SSH'
+    seen_by = origin or out.address
     entries = []
     for key in out.mismatched:
         if getattr(key, 'created_now', False):
             entries.append((JournalEntryKindChoices.KIND_WARNING,
-                            f'SSH host key mismatch ({where}, {out.address}): the host presents a different '
+                            f'SSH host key mismatch ({where}, {seen_by}): the host presents a different '
                             f'{key.key_type} key {key.fingerprint_sha256}, pending approval.'))
     ct = ContentType.objects.get_for_model(host)
     for key in out.revoked_seen:
         if not JournalEntry.objects.filter(assigned_object_type=ct, assigned_object_id=host.pk,
                                            comments__contains=key.fingerprint_sha256).exists():
             entries.append((JournalEntryKindChoices.KIND_DANGER,
-                            f'Revoked SSH host key presented ({where}, {out.address}): {key.key_type} '
+                            f'Revoked SSH host key presented ({where}, {seen_by}): {key.key_type} '
                             f'{key.fingerprint_sha256}.'))
     if SIGNATURE_INVALID in out.error and SIGNATURE_INVALID not in previous_error:
         entries.append((JournalEntryKindChoices.KIND_WARNING, f'SSH {where} ({out.address}): {out.error}'))
     if not entries:
         return
-    request = current_request.get()
-    user = getattr(request, 'user', None)
+    if user is None:
+        user = getattr(current_request.get(), 'user', None)
     created_by = user if user is not None and user.is_authenticated else None
     for kind, text in entries:
         try:

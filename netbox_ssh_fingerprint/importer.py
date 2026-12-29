@@ -19,7 +19,7 @@ from virtualization.models import VirtualMachine
 from .choices import HostKeyEndpointChoices, HostKeySourceChoices, HostKeyStatusChoices
 from .keys import InvalidKeyError, canonical_ip, parse_public_key
 from .models import APPROVE_PERMISSION, HostKey
-from .scan import record_keys
+from .scan import journal, record_keys
 
 
 @dataclass
@@ -283,15 +283,20 @@ def apply_observed(plan, now=None, user=None):
     """
     Record keys a scan outside NetBox saw, per host and endpoint, like a fetch from NetBox: known keys
     get last_seen, new keys wait for approval (or are accepted while the host is being set up), keys
-    that differ from the active one are mismatches. With a user, all keys must be within the user's
-    add permission, otherwise PermissionDenied and nothing is recorded.
+    that differ from the active one are mismatches, journaled like a fetch (no signature check: an
+    outside scan proves none). With a user, all keys must be within the user's add permission,
+    otherwise PermissionDenied and nothing is recorded.
     """
     now = now or timezone.now()
     groups = defaultdict(list)
     for item in plan.items:
         groups[(item.host, item.endpoint)].append(item.entry.key)
-    return [ObservedResult(host=host, result=record_keys(host, endpoint, keys, now, user=user, perm=ADD_PERMISSION))
-            for (host, endpoint), keys in groups.items()]
+    results = [ObservedResult(host=host, result=record_keys(host, endpoint, keys, now, user=user, perm=ADD_PERMISSION))
+               for (host, endpoint), keys in groups.items()]
+    origin = f'reported by scan results{f" of {user.username}" if user is not None else ""}'
+    for r in results:
+        journal(r.host, r.result, origin=origin, user=user)
+    return results
 
 
 def observed_counts(results):

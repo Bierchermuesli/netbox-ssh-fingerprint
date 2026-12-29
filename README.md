@@ -119,9 +119,11 @@ Attacks:
 - **Scan runs** (menu): the schedule, the next and last rescan, and the latest rescans and bulk
   fetches with their totals. New keys, mismatches and revoked keys link to those keys, unreachable
   hosts, invalid signatures and failures to the hosts.
-- **Journal**: a fetch writes a journal entry on the host for a new mismatching key, a revoked key
-  presented again and an invalid signature, each once. Unreachable hosts and new keys get none: they
-  would flood the journal, and new keys are in the changelog.
+- **Journal**: a journal entry on the host for a new mismatching key, a revoked key presented again
+  and an invalid signature, each once, from a fetch and from scan results reported from outside (which
+  say who reported them; they carry no signature to check). Unreachable hosts and new keys get none:
+  they would flood the journal, and new keys are in the changelog. `journal_entries: False` turns it
+  off.
 
 <img src="docs/images/scan-runs.png" alt="Scan runs">
 
@@ -212,6 +214,7 @@ with a hint to the new ones.
 | `metrics_cache_seconds` | `60` | How long `/plugins/ssh-fingerprint/metrics/` reuses its numbers. |
 | `metrics_host_problems` | `[]` | Problems to expose per host as `netbox_ssh_host_problem` (see [Metrics](#metrics)). Empty means off. |
 | `auto_accept_statuses` | `['planned', 'staged']` | Host statuses whose first key of each type is accepted without approval. |
+| `journal_entries` | `True` | Journal entries on the host for mismatches, revoked keys seen and invalid signatures. |
 
 ## Permissions
 
