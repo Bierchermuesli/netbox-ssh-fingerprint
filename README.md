@@ -10,6 +10,8 @@ offer a post-quantum key exchange.
 
 Requires NetBox 4.6.5 or newer; tested with 4.6 and 4.7.
 
+<img src="docs/images/report.png" alt="Report" width="49%"> <img src="docs/images/host-key-mismatch.png" alt="Host key with a mismatch" width="49%">
+
 ## Why
 
 Without a reference for host keys, the first connection to a host is a blind "yes" (trust on first
@@ -45,103 +47,105 @@ Attacks:
 
 ## What it does
 
-- **Host keys per device and VM**, for the host itself and for its out-of-band interface (BMC,
-  console), which runs its own SSH server. Stores the full public key; SHA-256 fingerprint, key size
-  and SSHFP digests are derived from it.
-- **Lifecycle**: `pending`, `active`, `revoked`. Activating a key needs the `approve` permission. A host
-  in status `planned` or `staged` gets its first key of each type accepted automatically, so
-  provisioning needs no manual step. Approving a new key revokes the previous one of that type. A
-  recorded key cannot be changed to another key, host or endpoint: that is a new key and needs approval.
-- **Fetch** button on device and VM pages (`fetch` permission). Connects to the host right
-  away, reads its keys and compares them; the result shows on the host page. New keys wait for
-  approval (click "Pending" on the card or in the key list to compare and approve); a key that differs from the active one is a mismatch. Changes land in the NetBox changelog
-  under the user. The API can do the same, or queue a background job. Each key counts only once the
-  server has signed the key exchange with it, so a replayed public key (interception) is reported as
-  `HOST KEY SIGNATURE INVALID` instead of a match. OpenSSH 9.8 and newer briefly block a source that
-  opens many connections without logging in (`PerSourcePenalties`); one fetch uses up to five.
-- **Many hosts at once**: "Fetch these hosts" on the report lists (hosts without key, unreachable,
-  without PQ key exchange, with weak algorithms) queues one background job for the list with its
-  filters; "Fetch selected" only the checked rows. With `rescan_interval_hours` set, a NetBox system job rescans all hosts in scope, those
-  scanned longest ago first, `scan_workers` at a time. It is scheduled when the rqworker starts, so
-  restart the worker after changing the interval. **Scan runs** (menu) shows the schedule, the next and last rescan and
-  the latest rescans and bulk fetches with their totals (unreachable, new keys, mismatches, invalid
-  signatures, revoked keys seen, failures). New keys, mismatches and revoked keys link to those keys
-  in the key list; unreachable, invalid signatures and failures to the hosts in the regular device or
-  VM list (filters, export, "Fetch selected"). The run stores only these IDs, not those of hosts that
-  were fine. Mismatches, revoked keys and invalid signatures are also listed per
-  host in the job log.
-- **Scan** (menu, `fetch` permission): a host name or IP, optionally a port. When the address is the
-  primary or OOB IP of a device or VM, that host is fetched as usual (keys recorded, new ones pending);
-  anything else is only reported: banner, PQ readiness, weak algorithms, the keys with fingerprints
-  and where NetBox has them recorded (or revoked), `known_hosts` lines and the full algorithm offer.
-  Nothing is stored, each scan is logged.
-- **Journal**: a fetch writes a journal entry on the host for a new mismatching key (warning), a
-  revoked key presented again (danger) and an invalid signature (warning), each once, not on every
-  rescan. Unreachable hosts and new keys get none: they would flood the journal, and new keys are
-  in the changelog.
+### Host keys and their lifecycle
+
+- **Per device and VM**, for the host itself and for its out-of-band interface (BMC, console), which
+  runs its own SSH server. Stores the full public key; SHA-256 fingerprint, key size and SSHFP digests
+  are derived from it.
+- **Status** `pending`, `active` or `revoked`. Activating a key needs the `approve` permission, and
+  approving a new key revokes the previous one of that type. A host in status `planned` or `staged`
+  gets its first key of each type accepted automatically, so provisioning needs no manual step.
+- **Immutable**: a recorded key cannot be changed to another key, host or endpoint. That is a new key
+  and needs approval.
+- **Mismatch**: a new key of a type that already has an active key. A server presents one key per
+  type, so this means the key changed. The key page shows both keys and the last scan side by side.
+  A key of a new type is just pending.
+- **Bulk approve** from the key list, mismatches left out unless explicitly included. Quick filters:
+  pending, mismatches, duplicates, active, revoked.
+- **Hardware replaced / re-installed** on the host card: revokes the active keys and fetches the new
+  ones.
+- **Stacks and VIPs**: a virtual chassis answers SSH as one host, so its keys are recorded on the
+  master; the stack name is added to the master's `known_hosts` entry and the members point to it.
+  The virtual IP of an FHRP group (VRRP, HSRP, …) is listed with the keys of every member, so a
+  failover raises no warning.
+
+<img src="docs/images/host-keys.png" alt="Key list with quick filters and bulk approve">
+
+### Fetching keys
+
+- **Fetch** on the device or VM page (`fetch` permission): connects right away, reads the keys and
+  compares them. Changes land in the NetBox changelog under the user. The API can do the same or
+  queue a background job.
+- **Verified**: a key counts only once the server has signed the key exchange with it, so a replayed
+  public key (interception) is reported as `HOST KEY SIGNATURE INVALID` instead of a match.
+- **Legacy devices**: the fetcher speaks just enough SSH to read the host key, also with servers a
+  current `ssh-keyscan` can no longer talk to (older Cisco IOS with only `ssh-rsa`,
+  `diffie-hellman-group14-sha1` or `group1-sha1`).
+- **Algorithms**: banner, key exchange, host key algorithms, ciphers and MACs of every endpoint,
+  rated with the algorithm database of ssh-audit (see [Algorithm policy](#algorithm-policy)).
+- **Many hosts**: "Fetch these hosts" on the report lists queues one background job for the list,
+  "Fetch selected" only the checked rows. With `rescan_interval_hours` set, a NetBox system job
+  rescans all hosts in scope, those scanned longest ago first, `scan_workers` at a time (restart the
+  rqworker after changing the interval).
+- **Scan** (menu): a host name or IP. The primary or OOB IP of a known host is fetched as usual;
+  anything else is only reported (banner, PQ readiness, weak algorithms, keys and where NetBox has
+  them) and nothing is stored.
 - **Hosts NetBox cannot reach**: an Ansible playbook or a pasted `ssh-keyscan` output reports keys
   from outside, compared the same way (see [Hosts NetBox cannot reach](#hosts-netbox-cannot-reach)).
-- **Legacy devices**: the fetcher speaks just enough SSH to read the host key. It also works with
-  servers a current `ssh-keyscan` can no longer talk to, such as older Cisco IOS offering only
-  `ssh-rsa`, `diffie-hellman-group14-sha1` or `group1-sha1`.
-- **Algorithm scan**: banner, key exchange, host key algorithms, ciphers and MACs of every endpoint,
-  rated with the algorithm database of ssh-audit (see [Algorithm policy](#algorithm-policy)).
-- **Post-quantum readiness**: whether a host offers `mlkem768x25519-sha256` or
-  `sntrup761x25519-sha512`. Without it, recorded sessions can be decrypted once large quantum
-  computers exist (store now, decrypt later). This is about the key exchange: a host key is only
-  needed at connection time, so a later quantum computer cannot reuse a broken one on a recorded session.
-- **Post-quantum host keys**: `ssh-mldsa44-ed25519` (ML-DSA-44 plus Ed25519, OpenSSH 10.6 and newer
-  generate it by default) is fetched, verified, imported and exported to `known_hosts`, and counted in
-  the report. It has no SSHFP algorithm number yet (draft-ietf-sshm-composite-sigs), so the SSHFP export
-  leaves it out. Verifying it needs `cryptography` 47 or newer, which NetBox 4.6 and 4.7 ship.
-- **Hardware replaced / re-installed**: revokes the active keys of a host and fetches the new ones.
-- **Bulk approve** from the key list. Keys that would replace an active key (mismatches) are left out
-  unless explicitly included. Quick filters on the list: pending, mismatches, active, revoked; the menu
-  has a *Pending approval* entry.
-- **known_hosts import** for the migration from an existing tool: each line is matched to a device or
-  VM by name, DNS name or IP. When the IP and a name point to different hosts (a host recorded twice),
-  the IP decides: ssh records the address it connected to. Lines that still match several hosts are
-  listed per name, not imported. Lines without a host in NetBox are listed, not imported, and show the
-  gaps in the inventory; no placeholder hosts are created. The preview shows what will happen; keys
-  already recorded are skipped, so the import can be repeated. Also via API and
-  `manage.py import_known_hosts`.
-- **`known_hosts` export** filtered by site, tenant, role or tag: host names, IPv4 and IPv6 addresses
-  or both, `[host]:port` for a NetBox service named `ssh` on another port, optional hashed host names,
-  `@revoked` lines for revoked keys so ssh refuses them. `ETag` support for cheap polling.
-- **Stacks and VIPs**: a virtual chassis answers SSH as one host; its keys are recorded on the master,
-  the stack name is added to the master's `known_hosts` entry and the members point to it. The virtual
-  IP of an FHRP group (VRRP, HSRP, …) moves between routers, so it is listed with the keys of every
-  member; OpenSSH accepts any of them, and a failover raises no warning.
-- **SSHFP export** as a zone file snippet.
-- **Report**: charts of key types, best key exchange offered and SSH software (each legend entry
-  links to the key list or the host list, with a switch between devices and VMs); hosts without key,
-  stale keys, mismatches, weak keys (DSA, RSA below 2048 bits), duplicates (intended for HA pairs when
-  marked as shared, otherwise usually a cloned VM image; the *Duplicates* page groups the keys by
-  fingerprint, one block per key with its hosts, and shows the ones not marked as shared everywhere
-  (or all), with "Mark as shared on all hosts" and, for pending keys, "Approve as shared" in one step;
-  the same box is on the key page, and `?duplicate=true` filters the key list), post-quantum readiness, weak algorithms,
-  unreachable hosts, split into those with recorded keys (SSH ran there: down, firewall, wrong IP)
-  and those never reached (no SSH, so exclude the role or platform, or filtered). Each section links to the full list: the key list with a filter, or the regular
-  NetBox device and VM tables with all their filters, pagination and CSV export.
-- **REST API** for everything, including approve, revoke, fetch and the exports.
-
-## Screenshots
-
-Host keys on the device page, with the algorithms the host offers:
+- OpenSSH 9.8 and newer briefly block a source that opens many connections without logging in
+  (`PerSourcePenalties`); one fetch uses up to five.
 
 <img src="docs/images/device-card.png" alt="Host key card on a device" width="545">
 
-Report:
+### Review
 
-![Report](docs/images/report.png)
+- **Report**: charts of key types, best key exchange offered and SSH software; each legend entry links
+  to the matching keys or hosts, with a switch between devices and VMs. Sections for hosts without
+  key, stale keys, mismatches, weak keys (DSA, RSA below 2048 bits), duplicates, post-quantum
+  readiness, weak algorithms and unreachable hosts. Unreachable is split into hosts with recorded keys
+  (SSH ran there: down, firewall, wrong IP) and hosts never reached (no SSH: exclude them from the
+  scope). Each section links to the full list in the key list or the regular NetBox device and VM
+  tables, with their filters, CSV export and "Fetch selected".
+- **Post-quantum readiness**: whether a host offers `mlkem768x25519-sha256` or
+  `sntrup761x25519-sha512`. Without it, recorded sessions can be decrypted once large quantum
+  computers exist (store now, decrypt later). This is about the key exchange: a host key is only
+  needed at connection time.
+- **Post-quantum host keys**: `ssh-mldsa44-ed25519` (OpenSSH 10.6 and newer) is fetched, verified,
+  imported and exported to `known_hosts`. It has no SSHFP algorithm number yet, so the SSHFP export
+  leaves it out. Verifying it needs `cryptography` 47 or newer, which NetBox 4.6 and 4.7 ship.
+- **Duplicates**: the same key on several hosts. Intended for HA pairs and VIPs when marked as shared,
+  otherwise usually a cloned VM image. The *Duplicates* page groups them by key, with "Mark as shared
+  on all hosts" and "Approve as shared" in one step.
+- **Scan runs** (menu): the schedule, the next and last rescan, and the latest rescans and bulk
+  fetches with their totals. New keys, mismatches and revoked keys link to those keys, unreachable
+  hosts, invalid signatures and failures to the hosts.
+- **Journal**: a fetch writes a journal entry on the host for a new mismatching key, a revoked key
+  presented again and an invalid signature, each once. Unreachable hosts and new keys get none: they
+  would flood the journal, and new keys are in the changelog.
 
-A key waiting for approval:
+<img src="docs/images/scan-runs.png" alt="Scan runs">
 
-![Pending host key](docs/images/host-key-pending.png)
+<img src="docs/images/duplicates.png" alt="Duplicate keys">
 
-Key list with quick filters and bulk approve:
+### Import and export
 
-![Host keys pending approval](docs/images/host-keys.png)
+- **`known_hosts` export** filtered by site, tenant, role or tag: host names, IPs or both,
+  `[host]:port` for a NetBox service named `ssh` on another port, optional hashed host names,
+  `@revoked` lines so ssh refuses revoked keys. `ETag` support for cheap polling.
+- **SSHFP export** as a zone file snippet.
+- **`known_hosts` import** for the migration from an existing tool. Each line is matched to a device
+  or VM by name, DNS name or IP; when the IP and a name point to different hosts, the IP decides.
+  Ambiguous lines and lines without a host in NetBox are listed, not imported, and show the gaps in
+  the inventory. The preview shows what will happen, and keys already recorded are skipped, so the
+  import can be repeated. Also via API and `manage.py import_known_hosts`.
+- **REST API** for everything, including approve, revoke, fetch and the exports.
+
+### Monitoring
+
+- **Prometheus metrics** computed from the database at scrape time: keys by status and type, weak,
+  mismatched, stale and duplicate keys, hosts without key, reachability, post-quantum readiness and
+  the scheduled rescan. Optionally one series per problem host for alerting.
+- **Alert rules** and a **Grafana dashboard** in `contrib/` (see [Metrics](#metrics)).
 
 ## Installation
 
@@ -169,6 +173,11 @@ SSH ports of the hosts.
 
 ## Settings
 
+### Scope
+
+Which hosts are expected to run SSH: they get the card, appear in the report, the metrics and "Fetch
+these hosts", and are rescanned.
+
 | Setting | Default | Meaning |
 |---|---|---|
 | `device_roles_include` | `[]` | Device role slugs that run SSH: card, report and scans. Empty means all. Hosts with keys always show their card. |
@@ -177,6 +186,18 @@ SSH ports of the hosts.
 | `platforms_include`, `platforms_exclude` | `[]` | Platform slugs, for devices and VMs, e.g. exclude `['windows']`. |
 | `manufacturers_include`, `manufacturers_exclude` | `[]` | Manufacturer slugs (of the device type), devices only. |
 | `tags_exclude` | `[]` | Tag slugs: hosts with any of them are out of scope, e.g. `['no-ssh']`. Empty means off. |
+
+An empty include list means all. A role or platform includes its child roles or platforms. Exclude
+always wins, so `device_roles_include: ['switch']` with `device_roles_exclude: ['soho-switch']` (a
+child of `switch`) takes the managed switches only. A host without a role or platform is in scope
+unless an include list for it is set. Hosts out of scope keep their card if they have keys, and a
+fetch through the API still works. The old names `device_roles` and `vm_roles` stop NetBox at startup
+with a hint to the new ones.
+
+### Other settings
+
+| Setting | Default | Meaning |
+|---|---|---|
 | `domain_suffixes` | `[]` | Extra name variants in `known_hosts`: `sw-01` plus `sw-01.<suffix>`. DNS names of the primary IPs are always included. |
 | `known_hosts_include` | `both` | Default for `include`: `names`, `ips` or `both`. |
 | `ssh_service_name` | `ssh` | A NetBox service with this name sets a non-standard SSH port. |
@@ -191,14 +212,6 @@ SSH ports of the hosts.
 | `metrics_cache_seconds` | `60` | How long `/plugins/ssh-fingerprint/metrics/` reuses its numbers. |
 | `metrics_host_problems` | `[]` | Problems to expose per host as `netbox_ssh_host_problem` (see [Metrics](#metrics)). Empty means off. |
 | `auto_accept_statuses` | `['planned', 'staged']` | Host statuses whose first key of each type is accepted without approval. |
-
-Scope rules: an empty include list means all. A role or platform includes its child roles or
-platforms. Exclude always wins, so `device_roles_include: ['switch']` with
-`device_roles_exclude: ['soho-switch']` (a child of `switch`) takes the managed switches only. A host
-without a role or platform is in scope unless an include list for it is set. Out of scope means no
-card (unless the host has keys), not in the report or the metrics, not rescanned and not in "Fetch
-these hosts"; a fetch through the API still works. The old names
-`device_roles` and `vm_roles` stop NetBox at startup with a hint to the new ones.
 
 ## Permissions
 
@@ -291,6 +304,9 @@ Scrape one target per pod or one through the service; the numbers are the same, 
   static_configs: [{targets: ['netbox:8080']}]
 ```
 
+<details>
+<summary>All metrics</summary>
+
 | Metric | |
 |---|---|
 | `netbox_ssh_host_keys{status,key_type,endpoint}` | host keys |
@@ -306,6 +322,8 @@ Scrape one target per pod or one through the service; the numbers are the same, 
 | `netbox_ssh_host_problem{problem,device,host_id,model,site,endpoint}` | per host, only with `metrics_host_problems` |
 | `netbox_ssh_rescan_last_completed_timestamp_seconds`, `…_duration_seconds`, `…_success`, `…_total{kind}` | the last scheduled rescan |
 
+</details>
+
 **Per host, for alerting:** `metrics_host_problems` lists the problems to expose per host, one series
 per problem, host and endpoint (value: the number of keys). Hosts without a problem have no series, so
 even 10'000 hosts stay a few series; a list of every host's state is what NetBox itself is for. The
@@ -313,6 +331,9 @@ host is in the label `device` (the device or VM name; `model` tells which), and 
 carry it, so a scrape can keep or drop them by that label. Not `instance`, which Prometheus sets to
 the scrape target. With per-host problems
 set, the open endpoint shows host names: set `metrics_token`.
+
+<details>
+<summary>Problems and example</summary>
 
 | Problem | |
 |---|---|
@@ -328,6 +349,8 @@ set, the open endpoint shows host names: set `metrics_token`.
 ```python
 'metrics_host_problems': ['mismatch', 'signature_invalid', 'revoked_seen', 'unreachable'],
 ```
+
+</details>
 
 Alert rules are in [contrib/prometheus/netbox-ssh-fingerprint-rules.yaml](contrib/prometheus/netbox-ssh-fingerprint-rules.yaml):
 metrics missing, rescan stopped or failed, and per host mismatch, invalid signature, revoked key seen
@@ -352,6 +375,9 @@ Deliberate deviation: ssh-audit fails the NIST P-curves (`ecdh-sha2-nistp*`) as 
 that is a matter of trust, not a known break, so they are not flagged here. Hybrid key exchanges with
 ML-KEM or sntrup761 count as post-quantum, including the NIST P-curve variants.
 
+<details>
+<summary>References and keeping it current</summary>
+
 References used to review the policy:
 
 - [ssh-audit](https://github.com/jtesta/ssh-audit): algorithm database and hardening guides
@@ -372,6 +398,8 @@ Keeping it current:
 - On every OpenSSH release and new BSI TR-02102-4 version, check the deviations above by hand.
 - The plugin uses the Python libraries of NetBox, so it has no dependencies of its own to keep up to
   date; Dependabot updates the CI actions.
+
+</details>
 
 ## Hosts NetBox cannot reach
 

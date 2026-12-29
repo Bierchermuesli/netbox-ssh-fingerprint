@@ -65,7 +65,7 @@
       {% else %}
         <span class="text-danger">{% trans "not reachable" %}</span>{% if scan.error %}: {{ scan.error|truncatechars:80 }}{% endif %}
       {% endif %}
-      · {{ scan.scanned_at|date:"Y-m-d H:i" }}
+      · <span class="text-nowrap">{{ scan.scanned_at|date:"Y-m-d H:i" }}</span>
       {% if scan.reachable %}
         <details class="mt-1">
           <summary class="text-muted">{% trans "Algorithms" %}</summary>
