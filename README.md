@@ -86,7 +86,10 @@ Attacks:
 - **Many hosts**: "Fetch these hosts" on the report lists queues one background job for the list,
   "Fetch selected" only the checked rows. With `rescan_interval_hours` set, a NetBox system job
   rescans all hosts in scope, those scanned longest ago first, `scan_workers` at a time (restart the
-  rqworker after changing the interval).
+  rqworker after changing the interval). A waiting rescan that Redis lost (restarted without its data;
+  NetBox then shows it as scheduled for ever) is ended as "Lost: ..." and scheduled again when the
+  scan runs page is opened, on a metrics scrape and when the worker starts; an overdue one runs about
+  two minutes later.
 - **Scan** (menu): a host name or IP. The primary or OOB IP of a known host is fetched as usual;
   anything else is only reported (banner, PQ readiness, weak algorithms, keys and where NetBox has
   them) and nothing is stored.
@@ -325,6 +328,7 @@ Scrape one target per pod or one through the service; the numbers are the same, 
 | `netbox_ssh_endpoints_without_scan` | endpoints with an active key but no successful scan |
 | `netbox_ssh_host_problem{problem,device,host_id,model,site,endpoint}` | per host, only with `metrics_host_problems` |
 | `netbox_ssh_rescan_last_completed_timestamp_seconds`, `…_duration_seconds`, `…_success`, `…_total{kind}` | the last scheduled rescan |
+| `netbox_ssh_rescan_interval_seconds`, `netbox_ssh_rescan_next_run_timestamp_seconds` | the schedule, while rescans are on |
 
 </details>
 
@@ -357,7 +361,7 @@ set, the open endpoint shows host names: set `metrics_token`.
 </details>
 
 Alert rules are in [contrib/prometheus/netbox-ssh-fingerprint-rules.yaml](contrib/prometheus/netbox-ssh-fingerprint-rules.yaml):
-metrics missing, rescan stopped or failed, and per host mismatch, invalid signature, revoked key seen
+metrics missing, rescan stopped, overdue or failed, and per host mismatch, invalid signature, revoked key seen
 and unreachable; plus the same as fleet counts for setups without per-host problems.
 
 A Grafana dashboard is in [contrib/grafana/netbox-ssh-fingerprint.json](contrib/grafana/netbox-ssh-fingerprint.json):

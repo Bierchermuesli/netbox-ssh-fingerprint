@@ -152,13 +152,25 @@ def _host_problems(keys, scans, problems, cutoff):
 
 def _rescan(gauge):
     """
-    The last finished scheduled rescan: when, how long, and its totals.
+    The schedule (interval, next run) and the last finished scheduled rescan: when, how long, and its totals.
     """
     from core.choices import JobStatusChoices
     from core.models import Job
+    from .jobs import repair_rescan, rescan_interval
 
+    interval = rescan_interval()
+    if interval:
+        repair_rescan(every=300)
+        gauge('rescan_interval_seconds', 'rescan_interval_hours in seconds (only while rescans are on)',
+              samples=[((), interval * 60)])
+        waiting = (Job.objects.filter(name=RESCAN_JOB, status__in=JobStatusChoices.ENQUEUED_STATE_CHOICES,
+                                      scheduled__isnull=False).order_by('scheduled').first())
+        if waiting is not None:
+            gauge('rescan_next_run_timestamp_seconds', 'When the waiting rescan is scheduled to run',
+                  samples=[((), waiting.scheduled.timestamp())])
+    # started: not a run lost in Redis, which never ran
     job = (Job.objects.filter(name=RESCAN_JOB, status__in=JobStatusChoices.TERMINAL_STATE_CHOICES,
-                              completed__isnull=False).order_by('-completed').first())
+                              completed__isnull=False, started__isnull=False).order_by('-completed').first())
     if job is None:
         return
     gauge('rescan_last_completed_timestamp_seconds', 'When the last rescan finished',

@@ -699,6 +699,21 @@ try:
         body = r.content.decode()
         check(r.status_code == 200 and 'Fetch SSH host keys: Devices' in body and 'Rescan SSH host keys' in body and 'Scheduled rescan' in body,
               f'scan runs page lists the rescan and bulk fetch with totals ({r.status_code})')
+        # A waiting rescan that Redis lost (restarted without its data) is scheduled again. Jobs of this
+        # transaction never reach Redis, so a scheduled one counts as lost once it is old enough.
+        from datetime import timedelta
+        plugin_config['rescan_interval_hours'] = 1
+        long_ago = timezone.now() - timedelta(days=11)
+        lost = RescanJob.enqueue(interval=60, schedule_at=long_ago)
+        Job.objects.filter(pk=lost.pk).update(created=long_ago)
+        body = c.get('/plugins/ssh-fingerprint/scan-runs/').content.decode()
+        lost.refresh_from_db()
+        again = Job.objects.filter(name=RescanJob.Meta.name, status='scheduled').exclude(pk=lost.pk).first()
+        now = timezone.now()
+        check(lost.status == 'errored' and lost.error.startswith('Lost:') and again is not None
+              and again.interval == 60 and now < again.scheduled < now + timedelta(minutes=3),
+              f'a rescan lost in Redis is scheduled again by the scan runs page ({lost.status}, {again and again.scheduled})')
+        check(RescanJob.enqueue_once(interval=60).pk == again.pk, 'a new waiting rescan is kept')
         run = BulkFetchJob.enqueue(user=admin, name='Fetch SSH host keys: unreachable test',
                                    targets=bulk.targets(list(Device.objects.filter(pk__in=picked))), immediate=True)
         run.refresh_from_db()
@@ -760,6 +775,10 @@ try:
               and metric(body, 'host_keys{') == total and metric(body, 'host_keys_mismatched') is not None
               and metric(body, 'endpoints_pq_ready') and metric(body, 'rescan_last_success') == 1,
               f'metrics for the admin ({r.status_code}, {metric(body, "host_keys{")} of {total} keys)')
+        check(metric(body, 'rescan_interval_seconds') == 3600
+              and metric(body, 'rescan_next_run_timestamp_seconds') == again.scheduled.timestamp(),
+              'metrics show the rescan schedule; the lost run is not the last rescan')
+        plugin_config['rescan_interval_hours'] = 0
         stoken = Token(user=site_op, version=1)
         stoken.save()
         body = Client(HTTP_AUTHORIZATION=f'Token {stoken.token}').get('/api/plugins/ssh-fingerprint/metrics/').content.decode()

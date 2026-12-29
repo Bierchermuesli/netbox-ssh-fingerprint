@@ -16,14 +16,25 @@ groups:
           description: The scrape of /plugins/ssh-fingerprint/metrics/ returns nothing (NetBox down, scrape or token broken).
 
       - alert: SSHRescanStale
-        # Two days: adjust to about twice rescan_interval_hours
-        expr: time() - max(netbox_ssh_rescan_last_completed_timestamp_seconds) > 2 * 86400
+        # Twice rescan_interval_hours plus the run itself; only while rescans are on
+        expr: >-
+          time() - max(netbox_ssh_rescan_last_completed_timestamp_seconds)
+          > 2 * max(netbox_ssh_rescan_interval_seconds) + 6 * 3600
         for: 1h
         labels:
           severity: warning
         annotations:
           summary: The scheduled SSH host key rescan stopped running
           description: "Last rescan finished {{ $value | humanizeDuration }} ago. Check the NetBox rqworker and rescan_interval_hours."
+
+      - alert: SSHRescanOverdue
+        # The plugin schedules a lost run again within minutes: overdue for an hour means it cannot
+        expr: time() - max(netbox_ssh_rescan_next_run_timestamp_seconds) > 3600
+        labels:
+          severity: warning
+        annotations:
+          summary: The scheduled SSH host key rescan did not start
+          description: "The next rescan was due {{ $value | humanizeDuration }} ago. Check the NetBox rqworker and Redis."
 
       - alert: SSHRescanFailed
         expr: max(netbox_ssh_rescan_last_success) == 0

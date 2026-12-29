@@ -716,10 +716,11 @@ class ScanRunsView(LoginRequiredMixin, View):
         from django.db.models import Q
         from django.db.models.fields.json import KeyTransform
         from netbox.plugins import get_plugin_config
-        from .jobs import RescanJob
+        from .jobs import RescanJob, repair_rescan
 
         if not request.user.has_perm('netbox_ssh_fingerprint.view_hostkey'):
             raise PermissionDenied
+        repair_rescan()
         rescan = RescanJob.Meta.name
         runs_q = (Q(name__startswith=rescan) | Q(name__startswith='Fetch SSH host keys:')
                   | Q(name='Fetch SSH host keys (bulk)'))
@@ -745,6 +746,7 @@ class ScanRunsView(LoginRequiredMixin, View):
             'scan_workers': get_plugin_config('netbox_ssh_fingerprint', 'scan_workers'),
             'next_run': rescans.filter(status__in=JobStatusChoices.ENQUEUED_STATE_CHOICES)
                                .order_by('scheduled').first(),
-            'last_run': next((j for j in runs if j.name == rescan and j.completed), None),
+            # Not a lost run, which never started
+            'last_run': next((j for j in runs if j.name == rescan and j.completed and j.started), None),
             'runs': runs,
         })
