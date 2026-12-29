@@ -315,6 +315,31 @@ try:
         finally:
             plugin_config['device_roles_exclude'] = []
             Device.objects.filter(pk=sw.pk).update(role=switch_role)
+        from extras.models import Tag
+        no_ssh = Tag.objects.get_or_create(name='no-ssh', slug='no-ssh')[0]
+        nokey.tags.add(no_ssh)
+        body = c.get('/plugins/ssh-fingerprint/report/devices/without-key/').content.decode()
+        listed = Device.objects.filter(reports.scope_filter(Device), pk=nokey.pk).exists()
+        check(not in_scope(nokey) and not listed and 'srv-nokey-01' not in body,
+              'tags_exclude: a host tagged no-ssh is out of scope')
+        nokey.tags.remove(no_ssh)
+        nokey.refresh_from_db()
+        vendor = sw.device_type.manufacturer.slug
+        plugin_config['manufacturers_exclude'] = [vendor]
+        try:
+            listed = Device.objects.filter(reports.scope_filter(Device), pk=sw.pk).exists()
+            check(not in_scope(sw) and not listed and in_scope(nokey) is (nokey.device_type.manufacturer.slug != vendor),
+                  f'manufacturers_exclude: devices of {vendor} are out of scope')
+        finally:
+            plugin_config['manufacturers_exclude'] = []
+        plugin_config['manufacturers_include'] = [vendor]
+        try:
+            check(in_scope(sw) and Device.objects.filter(reports.scope_filter(Device), pk=sw.pk).exists()
+                  and not Device.objects.filter(reports.scope_filter(Device)).exclude(
+                      device_type__manufacturer__slug=vendor).exists(),
+                  'manufacturers_include: only devices of the listed manufacturers')
+        finally:
+            plugin_config['manufacturers_include'] = []
         try:
             check_settings({'device_roles': ['server']})
             check(False, 'old setting name device_roles is rejected')

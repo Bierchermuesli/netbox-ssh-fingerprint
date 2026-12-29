@@ -175,6 +175,8 @@ SSH ports of the hosts.
 | `device_roles_exclude` | `[]` | Device role slugs left out, e.g. `['access-point']` to take everything else. |
 | `vm_roles_include`, `vm_roles_exclude` | `[]` | The same for virtual machines. |
 | `platforms_include`, `platforms_exclude` | `[]` | Platform slugs, for devices and VMs, e.g. exclude `['windows']`. |
+| `manufacturers_include`, `manufacturers_exclude` | `[]` | Manufacturer slugs (of the device type), devices only. |
+| `tags_exclude` | `[]` | Tag slugs: hosts with any of them are out of scope, e.g. `['no-ssh']`. Empty means off. |
 | `domain_suffixes` | `[]` | Extra name variants in `known_hosts`: `sw-01` plus `sw-01.<suffix>`. DNS names of the primary IPs are always included. |
 | `known_hosts_include` | `both` | Default for `include`: `names`, `ips` or `both`. |
 | `ssh_service_name` | `ssh` | A NetBox service with this name sets a non-standard SSH port. |
@@ -193,7 +195,9 @@ SSH ports of the hosts.
 Scope rules: an empty include list means all. A role or platform includes its child roles or
 platforms. Exclude always wins, so `device_roles_include: ['switch']` with
 `device_roles_exclude: ['soho-switch']` (a child of `switch`) takes the managed switches only. A host
-without a role or platform is in scope unless an include list for it is set. The old names
+without a role or platform is in scope unless an include list for it is set. Out of scope means no
+card (unless the host has keys), not in the report or the metrics, not rescanned and not in "Fetch
+these hosts"; a fetch through the API still works. The old names
 `device_roles` and `vm_roles` stop NetBox at startup with a hint to the new ones.
 
 ## Permissions

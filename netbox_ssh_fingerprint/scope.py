@@ -1,12 +1,14 @@
 """
 Which devices and VMs are expected to run SSH, from the settings (slugs):
 device_roles_include / device_roles_exclude, vm_roles_include / vm_roles_exclude,
-platforms_include / platforms_exclude (devices and VMs).
+platforms_include / platforms_exclude (devices and VMs), manufacturers_include /
+manufacturers_exclude (devices only) and tags_exclude (devices and VMs).
 
 - An empty include list means all.
 - A role or platform includes its children (NetBox nests both).
 - Exclude always wins: include "switch" and exclude its child "soho-switch" takes managed switches only.
 - A host without a role or platform is in scope unless an include list for it is set.
+- tags_exclude takes out hosts with any of these tags, e.g. ['no-ssh']. Empty means off.
 """
 from django.core.exceptions import ImproperlyConfigured
 from django.db.models import Q
@@ -31,7 +33,7 @@ def _setting(name):
 
 
 def _rules(model):
-    prefix = 'device' if model is Device or isinstance(model, Device) else 'vm'
+    prefix = 'device' if _is_device(model) else 'vm'
     return (
         _setting(f'{prefix}_roles_include'), _setting(f'{prefix}_roles_exclude'),
         _setting('platforms_include'), _setting('platforms_exclude'),
@@ -48,12 +50,23 @@ def _with_children(model, slugs):
     return model.objects.filter(q).values('pk')
 
 
+def _is_device(model):
+    return model is Device or isinstance(model, Device)
+
+
 def scope_filter(model):
     """
     A Q for the hosts of this model in scope.
     """
     roles, no_roles, platforms, no_platforms = _rules(model)
     q = Q()
+    if _is_device(model):
+        if vendors := _setting('manufacturers_include'):
+            q &= Q(device_type__manufacturer__slug__in=vendors)
+        if no_vendors := _setting('manufacturers_exclude'):
+            q &= ~Q(device_type__manufacturer__slug__in=no_vendors)
+    if no_tags := _setting('tags_exclude'):
+        q &= ~Q(pk__in=model.objects.filter(tags__slug__in=no_tags).values('pk'))
     if roles:
         q &= Q(role__in=_with_children(DeviceRole, roles))
     if no_roles:
@@ -81,5 +94,13 @@ def in_scope(host):
     roles, no_roles, platforms, no_platforms = _rules(host)
     role = host.role if host.role_id else None
     platform = host.platform if host.platform_id else None
-    return ((not roles or _matches(role, roles)) and not _matches(role, no_roles)
-            and (not platforms or _matches(platform, platforms)) and not _matches(platform, no_platforms))
+    if not ((not roles or _matches(role, roles)) and not _matches(role, no_roles)
+            and (not platforms or _matches(platform, platforms)) and not _matches(platform, no_platforms)):
+        return False
+    if _is_device(host):
+        vendor = host.device_type.manufacturer.slug
+        vendors, no_vendors = _setting('manufacturers_include'), _setting('manufacturers_exclude')
+        if (vendors and vendor not in vendors) or vendor in no_vendors:
+            return False
+    no_tags = _setting('tags_exclude')
+    return not (no_tags and host.pk and host.tags.filter(slug__in=no_tags).exists())
