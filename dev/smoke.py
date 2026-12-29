@@ -324,6 +324,12 @@ try:
               'tags_exclude: a host tagged no-ssh is out of scope')
         nokey.tags.remove(no_ssh)
         nokey.refresh_from_db()
+        Device.objects.filter(pk=nokey.pk).update(status='offline')
+        nokey.refresh_from_db()
+        listed = Device.objects.filter(reports.scope_filter(Device), pk=nokey.pk).exists()
+        check(not in_scope(nokey) and not listed, 'statuses_exclude: an offline host is out of scope (default)')
+        Device.objects.filter(pk=nokey.pk).update(status='active')
+        nokey.refresh_from_db()
         vendor = sw.device_type.manufacturer.slug
         plugin_config['manufacturers_exclude'] = [vendor]
         try:

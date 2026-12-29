@@ -188,6 +188,7 @@ these hosts", and are rescanned.
 | `platforms_include`, `platforms_exclude` | `[]` | Platform slugs, for devices and VMs, e.g. exclude `['windows']`. |
 | `manufacturers_include`, `manufacturers_exclude` | `[]` | Manufacturer slugs (of the device type), devices only. |
 | `tags_exclude` | `[]` | Tag slugs: hosts with any of them are out of scope, e.g. `['no-ssh']`. Empty means off. |
+| `statuses_exclude` | `['offline', 'inventory', 'decommissioning']` | Host statuses out of scope, devices and VMs. `[]` takes all. |
 
 An empty include list means all. A role or platform includes its child roles or platforms. Exclude
 always wins, so `device_roles_include: ['switch']` with `device_roles_exclude: ['soho-switch']` (a

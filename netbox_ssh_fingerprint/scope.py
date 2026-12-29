@@ -2,13 +2,14 @@
 Which devices and VMs are expected to run SSH, from the settings (slugs):
 device_roles_include / device_roles_exclude, vm_roles_include / vm_roles_exclude,
 platforms_include / platforms_exclude (devices and VMs), manufacturers_include /
-manufacturers_exclude (devices only) and tags_exclude (devices and VMs).
+manufacturers_exclude (devices only), statuses_exclude and tags_exclude (devices and VMs).
 
 - An empty include list means all.
 - A role or platform includes its children (NetBox nests both).
 - Exclude always wins: include "switch" and exclude its child "soho-switch" takes managed switches only.
 - A host without a role or platform is in scope unless an include list for it is set.
 - tags_exclude takes out hosts with any of these tags, e.g. ['no-ssh']. Empty means off.
+- statuses_exclude takes out hosts in these statuses (default offline, inventory, decommissioning).
 """
 from django.core.exceptions import ImproperlyConfigured
 from django.db.models import Q
@@ -65,6 +66,8 @@ def scope_filter(model):
             q &= Q(device_type__manufacturer__slug__in=vendors)
         if no_vendors := _setting('manufacturers_exclude'):
             q &= ~Q(device_type__manufacturer__slug__in=no_vendors)
+    if no_statuses := _setting('statuses_exclude'):
+        q &= ~Q(status__in=no_statuses)
     if no_tags := _setting('tags_exclude'):
         q &= ~Q(pk__in=model.objects.filter(tags__slug__in=no_tags).values('pk'))
     if roles:
@@ -102,5 +105,7 @@ def in_scope(host):
         vendors, no_vendors = _setting('manufacturers_include'), _setting('manufacturers_exclude')
         if (vendors and vendor not in vendors) or vendor in no_vendors:
             return False
+    if host.status in _setting('statuses_exclude'):
+        return False
     no_tags = _setting('tags_exclude')
     return not (no_tags and host.pk and host.tags.filter(slug__in=no_tags).exists())

@@ -26,6 +26,8 @@ class SSHFingerprintConfig(PluginConfig):
         'manufacturers_exclude': [],
         # Hosts with any of these tags are out of scope, e.g. ['no-ssh']; empty means off
         'tags_exclude': [],
+        # Host statuses out of scope (devices and VMs): not running, or not yet or no longer deployed
+        'statuses_exclude': ['offline', 'inventory', 'decommissioning'],
         # Extra name variants in known_hosts: "sw-01" plus "sw-01.<suffix>" for each suffix
         'domain_suffixes': [],
         # What known_hosts lists per host by default: names, ips or both
