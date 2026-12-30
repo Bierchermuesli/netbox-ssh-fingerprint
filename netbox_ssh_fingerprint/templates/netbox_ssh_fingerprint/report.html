@@ -55,7 +55,7 @@
         {% if reasons %}
           <div class="small mt-1">
             {% for reason, reason_label, color, n in reasons %}
-              <a href="{% if forloop.parentloop.first %}{{ dev_nokey }}{% else %}{{ vm_nokey }}{% endif %}?reason={{ reason }}" class="text-nowrap me-2" title="{{ reason_label }}"><span class="badge badge-dot bg-{{ color }} me-1"></span>{{ n }} {{ reason_label }}</a>
+              <a href="{% if forloop.parentloop.first %}{{ dev_nokey }}{% else %}{{ vm_nokey }}{% endif %}?reason={{ reason }}" class="d-block text-nowrap" title="{{ reason_label }}"><span class="badge badge-dot bg-{{ color }} me-1"></span>{{ n }} {{ reason_label }}</a>
             {% endfor %}
           </div>
         {% endif %}
