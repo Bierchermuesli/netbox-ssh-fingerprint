@@ -9,7 +9,7 @@ pending = PluginMenuItem(
     link_text=_('Pending approval'),
     permissions=['netbox_ssh_fingerprint.view_hostkey'],
 )
-pending.url = format_lazy('{}?status=pending', reverse_lazy('plugins:netbox_ssh_fingerprint:hostkey_list'))
+pending.url = format_lazy('{}?status=pending&in_scope=true', reverse_lazy('plugins:netbox_ssh_fingerprint:hostkey_list'))
 
 mismatches = PluginMenuItem(
     link='plugins:netbox_ssh_fingerprint:hostkey_list',

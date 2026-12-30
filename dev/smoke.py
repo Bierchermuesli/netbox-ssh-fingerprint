@@ -330,7 +330,21 @@ try:
         check(not in_scope(nokey) and not listed, 'statuses_exclude: an offline host is out of scope (default)')
         Device.objects.filter(pk=nokey.pk).update(status='active')
         nokey.refresh_from_db()
-        vendor = sw.device_type.manufacturer.slug
+        # A host taken out of scope keeps its keys, but leaves the problem lists
+        from netbox_ssh_fingerprint import filtersets
+        problem = reports.mismatches(admin)[1][0] if reports.mismatches(admin)[0] else None
+        if problem is not None and problem.device_id:
+            before = reports.mismatches(admin)[0]
+            kept = HostKey.objects.filter(device=problem.device_id).count()
+            Device.objects.filter(pk=problem.device_id).update(status='offline')
+            listed = filtersets.HostKeyFilterSet({'mismatch': 'true'}, HostKey.objects.all()).qs
+            check(reports.mismatches(admin)[0] < before and problem not in listed
+                  and HostKey.objects.filter(device=problem.device_id).count() == kept,
+                  'a host out of scope keeps its keys but leaves the mismatches')
+            Device.objects.filter(pk=problem.device_id).update(status='active')
+        else:
+            check(False, 'a mismatch to test the scope of the problem lists')
+        vendor =sw.device_type.manufacturer.slug
         plugin_config['manufacturers_exclude'] = [vendor]
         try:
             listed = Device.objects.filter(reports.scope_filter(Device), pk=sw.pk).exists()

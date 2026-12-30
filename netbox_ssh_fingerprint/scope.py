@@ -10,6 +10,9 @@ manufacturers_exclude (devices only), statuses_exclude and tags_exclude (devices
 - A host without a role or platform is in scope unless an include list for it is set.
 - tags_exclude takes out hosts with any of these tags, e.g. ['no-ssh']. Empty means off.
 - statuses_exclude takes out hosts in these statuses (default offline, inventory, decommissioning).
+
+Keys of hosts out of scope are kept (a host may come back), but the problem lists (pending,
+mismatches, duplicates, stale, weak) and their metrics leave them out: keys_in_scope().
 """
 from django.core.exceptions import ImproperlyConfigured
 from django.db.models import Q
@@ -109,3 +112,12 @@ def in_scope(host):
         return False
     no_tags = _setting('tags_exclude')
     return not (no_tags and host.pk and host.tags.filter(slug__in=no_tags).exists())
+
+
+def keys_in_scope():
+    """
+    Host keys of devices and VMs in scope, as a Q on HostKey.
+    """
+    from virtualization.models import VirtualMachine
+    return (Q(device__in=Device.objects.filter(scope_filter(Device)).values('pk'))
+            | Q(virtual_machine__in=VirtualMachine.objects.filter(scope_filter(VirtualMachine)).values('pk')))

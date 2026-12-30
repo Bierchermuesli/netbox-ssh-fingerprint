@@ -60,7 +60,7 @@
     </div></a>
   </div>
   <div class="col-sm-6 col-lg-2">
-    <a href="{{ list_url }}?weak=true&status=active&status=pending" class="card card-sm card-link"><div class="card-body">
+    <a href="{{ list_url }}?weak=true&status=active&status=pending&in_scope=true" class="card card-sm card-link"><div class="card-body">
       <div class="text-muted">{% trans "Weak keys" %}</div>
       <div class="h1 mb-0 {% if weak_count %}text-red{% endif %}">{{ weak_count }}</div>
     </div></a>
@@ -110,7 +110,7 @@
 
     <div class="card">
       <h2 class="card-header">{% trans "Weak keys" %}
-        {% if weak_count > weak_keys|length %}<div class="card-actions"><a href="{{ list_url }}?weak=true&status=active&status=pending" class="btn btn-ghost-primary btn-sm">{% blocktrans with n=weak_count %}Show all {{ n }}{% endblocktrans %}</a></div>{% endif %}
+        {% if weak_count > weak_keys|length %}<div class="card-actions"><a href="{{ list_url }}?weak=true&status=active&status=pending&in_scope=true" class="btn btn-ghost-primary btn-sm">{% blocktrans with n=weak_count %}Show all {{ n }}{% endblocktrans %}</a></div>{% endif %}
       </h2>
       <div class="card-body small">
         {% for label, count in weak_types %}<span class="badge text-bg-red me-1">{{ label }}: {{ count }}</span>{% endfor %}

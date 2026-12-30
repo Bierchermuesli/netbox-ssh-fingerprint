@@ -23,6 +23,7 @@ from .choices import HostKeyStatusChoices
 from .filtersets import HostKeyFilterSet
 from .models import WEAK_Q, EndpointScan, HostKey
 from .probe import SIGNATURE_INVALID
+from .scope import keys_in_scope
 from .reports import EVERYTHING, hosts_without_key, scans_in_scope, visible
 
 PREFIX = 'netbox_ssh'
@@ -51,11 +52,13 @@ def collect(user):
             family.add_metric(list(label_values), value)
         metrics.append(family)
 
-    keys = visible(HostKey.objects, user)
-    active = keys.filter(status=HostKeyStatusChoices.ACTIVE)
-    rows = keys.order_by().values_list('status', 'key_type', 'endpoint').annotate(n=Count('pk'))
+    all_keys = visible(HostKey.objects, user)
+    rows = all_keys.order_by().values_list('status', 'key_type', 'endpoint').annotate(n=Count('pk'))
     gauge('host_keys', 'Host keys by status, key type and endpoint', ('status', 'key_type', 'endpoint'),
           [((s, t, e), n) for s, t, e, n in rows])
+    # Everything else: keys of hosts in scope only (hosts taken out keep their keys)
+    keys = all_keys.filter(keys_in_scope())
+    active = keys.filter(status=HostKeyStatusChoices.ACTIVE)
     gauge('host_keys_weak', 'Active weak keys (DSA, RSA below 2048 bit)', samples=[((), active.filter(WEAK_Q).count())])
     mismatched = HostKeyFilterSet({'mismatch': 'true'}, keys).qs.count()
     gauge('host_keys_mismatched', 'Pending keys that differ from the active key of their type',

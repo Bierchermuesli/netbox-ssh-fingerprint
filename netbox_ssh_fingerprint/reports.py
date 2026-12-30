@@ -14,7 +14,7 @@ from virtualization.models import VirtualMachine
 
 from .choices import HostKeyEndpointChoices, HostKeyStatusChoices
 from .models import EndpointScan, HostKey
-from .scope import scope_filter
+from .scope import keys_in_scope, scope_filter
 
 LIMIT = 10
 
@@ -166,7 +166,7 @@ def hosts_without_key(user):
 def stale_keys(user):
     days = get_plugin_config('netbox_ssh_fingerprint', 'stale_days')
     cutoff = timezone.now() - timedelta(days=days)
-    qs = HostKey.objects.restrict(user, 'view').filter(status=HostKeyStatusChoices.ACTIVE)
+    qs = HostKey.objects.restrict(user, 'view').filter(keys_in_scope(), status=HostKeyStatusChoices.ACTIVE)
     never = qs.filter(last_seen__isnull=True)
     old = qs.filter(last_seen__lt=cutoff).order_by('last_seen')
     return days, never.count(), old.count(), list(old[:LIMIT])
@@ -182,13 +182,13 @@ def mismatches(user):
         | Q(virtual_machine=OuterRef('virtual_machine'), virtual_machine__isnull=False),
         endpoint=OuterRef('endpoint'), key_type=OuterRef('key_type'), status=HostKeyStatusChoices.ACTIVE,
     )
-    qs = HostKey.objects.restrict(user, 'view').filter(status=HostKeyStatusChoices.PENDING).filter(
+    qs = HostKey.objects.restrict(user, 'view').filter(keys_in_scope(), status=HostKeyStatusChoices.PENDING).filter(
         Exists(active)).order_by('-last_seen')
     return qs.count(), list(qs[:LIMIT])
 
 
 def weak_keys(user):
-    qs = HostKey.objects.restrict(user, 'view').filter(
+    qs = HostKey.objects.restrict(user, 'view').filter(keys_in_scope()).filter(
         Q(key_type='ssh-dss') | Q(key_type='ssh-rsa', bits__lt=2048),
     ).exclude(status=HostKeyStatusChoices.REVOKED)
     by_type = Counter(f'{k} {b}' for k, b in qs.values_list('key_type', 'bits'))
@@ -196,7 +196,7 @@ def weak_keys(user):
 
 
 def _duplicate_keys(user):
-    return HostKey.objects.restrict(user, 'view').exclude(status=HostKeyStatusChoices.REVOKED)
+    return HostKey.objects.restrict(user, 'view').filter(keys_in_scope()).exclude(status=HostKeyStatusChoices.REVOKED)
 
 
 def _duplicate_group_qs(keys):
@@ -331,7 +331,7 @@ def charts(user):
     keys_url = reverse('plugins:netbox_ssh_fingerprint:hostkey_list')
 
     def key_link(**params):
-        return [('', f'{keys_url}?{urlencode({"status": "active", **params}, doseq=True)}')]
+        return [('', f'{keys_url}?{urlencode({"status": "active", "in_scope": "true", **params}, doseq=True)}')]
 
     def host_links(kind, value):
         """
@@ -340,7 +340,7 @@ def charts(user):
         query = urlencode({'algorithm': value})
         return [('', reverse('plugins:netbox_ssh_fingerprint:report_hosts', args=['hosts', kind]) + f'?{query}')]
 
-    keys = HostKey.objects.restrict(user, 'view').filter(status=HostKeyStatusChoices.ACTIVE)
+    keys = HostKey.objects.restrict(user, 'view').filter(keys_in_scope(), status=HostKeyStatusChoices.ACTIVE)
     types = Counter()
     for key_type, bits in keys.values_list('key_type', 'bits'):
         if key_type == 'ssh-dss' or (key_type == 'ssh-rsa' and bits < 2048):

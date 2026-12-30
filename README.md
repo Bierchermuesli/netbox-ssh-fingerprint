@@ -196,8 +196,10 @@ these hosts", and are rescanned.
 An empty include list means all. A role or platform includes its child roles or platforms. Exclude
 always wins, so `device_roles_include: ['switch']` with `device_roles_exclude: ['soho-switch']` (a
 child of `switch`) takes the managed switches only. A host without a role or platform is in scope
-unless an include list for it is set. Hosts out of scope keep their card if they have keys, and a
-fetch through the API still works. The old names `device_roles` and `vm_roles` stop NetBox at startup
+unless an include list for it is set. Hosts out of scope keep their card and their keys (a host may
+come back, e.g. from offline), and a fetch through the API still works; their keys are left out of
+the problem lists and their metrics (pending, mismatches, duplicates, stale, weak). Delete the keys of
+a host that will never run SSH itself, e.g. an anycast or round-robin address modelled as a device. The old names `device_roles` and `vm_roles` stop NetBox at startup
 with a hint to the new ones.
 
 ### Other settings

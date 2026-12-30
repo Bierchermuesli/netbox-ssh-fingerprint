@@ -15,6 +15,7 @@ from virtualization.models import VirtualMachine
 
 from .choices import HostKeyEndpointChoices, HostKeySourceChoices, HostKeyStatusChoices, KeyTypeChoices
 from .models import WEAK_Q, HostKey
+from .scope import keys_in_scope
 
 
 # Device and VM statuses in one list (they share most values)
@@ -64,6 +65,7 @@ class HostKeyFilterSet(PrimaryModelFilterSet):
     endpoint = django_filters.MultipleChoiceFilter(choices=HostKeyEndpointChoices)
     source = django_filters.MultipleChoiceFilter(choices=HostKeySourceChoices)
     key_type = django_filters.MultipleChoiceFilter(choices=KeyTypeChoices)
+    in_scope = django_filters.BooleanFilter(method='filter_in_scope', label=_('Host in scope'))
     weak = django_filters.BooleanFilter(method='filter_weak', label=_('Weak key'))
     mismatch = django_filters.BooleanFilter(method='filter_mismatch', label=_('Differs from the active key'))
     stale = django_filters.BooleanFilter(method='filter_stale', label=_('Active, not seen by a scan recently'))
@@ -108,11 +110,17 @@ class HostKeyFilterSet(PrimaryModelFilterSet):
             return queryset
         return queryset.filter(Q(device__tags__slug=value) | Q(virtual_machine__tags__slug=value)).distinct()
 
+    def filter_in_scope(self, queryset, name, value):
+        return self._apply(queryset, keys_in_scope(), value)
+
     def filter_weak(self, queryset, name, value):
         return queryset.filter(WEAK_Q) if value else queryset.exclude(WEAK_Q)
 
     def _apply(self, queryset, condition, value):
         return queryset.filter(condition) if value else queryset.exclude(condition)
+
+    # The problem filters below take only keys of hosts in scope: hosts taken out keep their keys
+    # (they may come back) but are no problem to look at
 
     def filter_mismatch(self, queryset, name, value):
         """
@@ -123,14 +131,14 @@ class HostKeyFilterSet(PrimaryModelFilterSet):
             | Q(virtual_machine=OuterRef('virtual_machine'), virtual_machine__isnull=False),
             endpoint=OuterRef('endpoint'), key_type=OuterRef('key_type'), status=HostKeyStatusChoices.ACTIVE,
         )
-        return self._apply(queryset, Q(status=HostKeyStatusChoices.PENDING) & Q(Exists(active)), value)
+        return self._apply(queryset, Q(status=HostKeyStatusChoices.PENDING) & Q(Exists(active)) & keys_in_scope(), value)
 
     def filter_stale(self, queryset, name, value):
         cutoff = timezone.now() - timedelta(days=get_plugin_config('netbox_ssh_fingerprint', 'stale_days'))
-        return self._apply(queryset, Q(status=HostKeyStatusChoices.ACTIVE, last_seen__lt=cutoff), value)
+        return self._apply(queryset, Q(status=HostKeyStatusChoices.ACTIVE, last_seen__lt=cutoff) & keys_in_scope(), value)
 
     def filter_never_seen(self, queryset, name, value):
-        return self._apply(queryset, Q(status=HostKeyStatusChoices.ACTIVE, last_seen__isnull=True), value)
+        return self._apply(queryset, Q(status=HostKeyStatusChoices.ACTIVE, last_seen__isnull=True) & keys_in_scope(), value)
 
     def filter_run(self, queryset, name, value):
         """
@@ -148,10 +156,11 @@ class HostKeyFilterSet(PrimaryModelFilterSet):
         such a group, the shared ones included. Groups marked as shared everywhere are intended.
         """
         dup = (
-            HostKey.objects.exclude(status=HostKeyStatusChoices.REVOKED).order_by()
+            HostKey.objects.exclude(status=HostKeyStatusChoices.REVOKED).filter(keys_in_scope()).order_by()
             .values('fingerprint_sha256')
             .annotate(hosts=Count('device', distinct=True) + Count('virtual_machine', distinct=True),
                       unshared=Count('pk', filter=Q(shared=False)))
             .filter(hosts__gt=1, unshared__gt=0).values('fingerprint_sha256')
         )
-        return self._apply(queryset, Q(fingerprint_sha256__in=dup) & ~Q(status=HostKeyStatusChoices.REVOKED), value)
+        return self._apply(queryset, Q(fingerprint_sha256__in=dup) & ~Q(status=HostKeyStatusChoices.REVOKED) & keys_in_scope(),
+                           value)

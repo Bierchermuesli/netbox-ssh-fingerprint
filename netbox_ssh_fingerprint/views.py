@@ -65,10 +65,11 @@ class HostKeyListView(generic.ObjectListView):
         visible = HostKey.objects.restrict(request.user, 'view')
         mismatch = filtersets.HostKeyFilterSet({'mismatch': 'true'}, visible).qs.count()
         duplicate = filtersets.HostKeyFilterSet({'duplicate': 'true'}, visible).qs.count()
+        pending = filtersets.HostKeyFilterSet({'status': 'pending', 'in_scope': 'true'}, visible).qs.count()
         counts = dict(visible.values_list('status').annotate(n=Count('pk')).values_list('status', 'n'))
         current = request.GET.urlencode()
         quick = [
-            ('Pending', 'status=pending', counts.get('pending', 0), 'yellow'),
+            ('Pending', 'status=pending&in_scope=true', pending, 'yellow'),
             ('Mismatches', 'mismatch=true', mismatch, 'red'),
             ('Duplicates', 'duplicate=true&sort=fingerprint_sha256', duplicate, 'orange'),
             ('Active', 'status=active', counts.get('active', 0), 'green'),
