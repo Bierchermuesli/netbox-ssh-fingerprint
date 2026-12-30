@@ -147,6 +147,15 @@ try:
         check('ap-thun-01' not in body, 'report skips access points (out of scope)')
         check(body.count('<svg viewBox') == 3 and 'post-quantum' in body, 'report shows three charts')
         check('no scan result' in body, 'report charts count endpoints without a scan result')
+        from netbox_ssh_fingerprint.reports import hosts_without_key, without_key
+        reasons = {r for _, _, _, rs in hosts_without_key(admin) for r, _, _, _ in rs}
+        nokey_reason = without_key(Device.objects.filter(name='srv-nokey-01'), Device).get().ssh_reason
+        r = c.get('/plugins/ssh-fingerprint/report/devices/without-key/?reason=' + nokey_reason)
+        other = 'pending' if nokey_reason != 'pending' else 'unreachable'
+        r2 = c.get('/plugins/ssh-fingerprint/report/devices/without-key/?reason=' + other)
+        check('without approved key' in body and nokey_reason in reasons and 'srv-nokey-01' in r.content.decode()
+              and 'srv-nokey-01' not in r2.content.decode(),
+              f'hosts without approved key, split by reason ({sorted(reasons)}, srv-nokey-01: {nokey_reason})')
         ssh1 = EndpointScan(banner='SSH-1.99-Cisco-1.25', kex=['diffie-hellman-group14-sha1'])
         ssh1.update_assessment()
         check(ssh1.weak_algorithms[0] == 'protocol:SSH-1', f'SSH-1 next to SSH-2 is weak ({ssh1.weak_algorithms})')

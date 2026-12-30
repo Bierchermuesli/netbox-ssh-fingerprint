@@ -72,8 +72,8 @@ def collect(user):
                             unshared=Count('pk', filter=Q(shared=False)))
                   .filter(hosts__gt=1, unshared__gt=0).count())
     gauge('duplicate_keys', 'Keys on several hosts not all marked as shared', samples=[((), duplicates)])
-    gauge('hosts_without_key', 'Hosts in scope with an address but no active host key', ('model',),
-          [((str(name),), count) for name, count, _ in hosts_without_key(user)])
+    gauge('hosts_without_key', 'Hosts in scope with an address but no active (approved) host key', ('model',),
+          [((str(name),), count) for name, count, _, _ in hosts_without_key(user)])
 
     scans = scans_in_scope(user)
     reachable = scans.filter(reachable=True)

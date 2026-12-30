@@ -5,7 +5,7 @@ the hosts offer (post-quantum readiness).
 from collections import Counter
 from datetime import timedelta
 
-from django.db.models import Count, Exists, OuterRef, Q
+from django.db.models import Case, Count, Exists, OuterRef, Q, Value, When
 from django.utils import timezone
 
 from dcim.models import Device
@@ -20,7 +20,7 @@ LIMIT = 10
 
 
 HOST_KINDS = {
-    'without-key': 'without SSH host key',
+    'without-key': 'without approved SSH host key',
     'no-pq': 'without post-quantum key exchange',
     'weak-algorithms': 'offering weak algorithms',
     'unreachable': 'not reachable by SSH',
@@ -29,6 +29,14 @@ HOST_KINDS = {
     'kex': 'by best key exchange offered',
     'software': 'by SSH software',
     'run': 'from a scan run',
+}
+
+# Why a host in scope has no active host key, in this order (the first that applies)
+WITHOUT_KEY_REASONS = {
+    'pending': ('waiting for approval', 'yellow'),
+    'unreachable': ('not reachable', 'red'),
+    'not-scanned': ('not scanned yet', 'secondary'),
+    'other': ('reachable, no key accepted', 'orange'),  # e.g. only revoked keys presented
 }
 
 # Problem categories a scan run records hosts for (job.data['problem_hosts'])
@@ -114,12 +122,9 @@ def host_kind_queryset(model, kind, algorithm=None, params=None):
         return model.objects.filter(pk__in=run_hosts(model, params.get('run'), params.get('category')))
     qs = model.objects.filter(scope_filter(model))  # role and platform rules, for every section
     if kind == 'without-key':
-        active = HostKey.objects.filter(
-            **{field: OuterRef('pk')}, endpoint=HostKeyEndpointChoices.HOST, status=HostKeyStatusChoices.ACTIVE)
-        qs = qs.filter(Q(primary_ip4__isnull=False) | Q(primary_ip6__isnull=False))
-        if model is Device:  # stack members are covered by the master's keys
-            qs = qs.filter(Q(virtual_chassis__isnull=True) | Q(vc_master_for__isnull=False))
-        return qs.exclude(Exists(active))
+        qs = without_key(qs, model)
+        reason = (params or {}).get('reason')
+        return qs.filter(ssh_reason=reason) if reason in WITHOUT_KEY_REASONS else qs
     scans = EndpointScan.objects.filter(**{field: OuterRef('pk')})
     if kind == 'no-pq':
         scans = scans.filter(reachable=True, pq_ready=False)
@@ -145,21 +150,41 @@ def host_kind_queryset(model, kind, algorithm=None, params=None):
     return qs.filter(Exists(scans))
 
 
+def without_key(qs, model):
+    """
+    The hosts of qs with a primary IP but no active host key, annotated with ssh_reason (WITHOUT_KEY_REASONS).
+    """
+    field = 'device' if model is Device else 'virtual_machine'
+    host = {field: OuterRef('pk'), 'endpoint': HostKeyEndpointChoices.HOST}
+    keys = HostKey.objects.filter(**host)
+    scans = EndpointScan.objects.filter(**host)
+    qs = qs.filter(Q(primary_ip4__isnull=False) | Q(primary_ip6__isnull=False)).exclude(
+        Exists(keys.filter(status=HostKeyStatusChoices.ACTIVE)))
+    if model is Device:  # stack members are covered by the master's keys
+        qs = qs.filter(Q(virtual_chassis__isnull=True) | Q(vc_master_for__isnull=False))
+    return qs.annotate(ssh_reason=Case(
+        When(Exists(keys.filter(status=HostKeyStatusChoices.PENDING)), then=Value('pending')),
+        When(~Exists(scans), then=Value('not-scanned')),
+        When(~Exists(scans.filter(reachable=True)), then=Value('unreachable')),
+        default=Value('other'),
+    ))
+
+
 def hosts_without_key(user):
     """
-    Devices and VMs in scope (role and platform rules) with a primary IP but no active host key.
+    Devices and VMs in scope (role and platform rules) with a primary IP but no active host key:
+    (label, count, first hosts, [(reason, label, color, count)]).
     """
     out = []
-    for model, field in ((Device, 'device'), (VirtualMachine, 'virtual_machine')):
-        active = HostKey.objects.filter(
-            **{field: OuterRef('pk')}, endpoint=HostKeyEndpointChoices.HOST, status=HostKeyStatusChoices.ACTIVE,
-        )
-        qs = visible(model.objects, user).filter(
-            Q(primary_ip4__isnull=False) | Q(primary_ip6__isnull=False), scope_filter(model),
-        ).exclude(Exists(active)).order_by('name')
-        if model is Device:  # stack members are covered by the master's keys
-            qs = qs.filter(Q(virtual_chassis__isnull=True) | Q(vc_master_for__isnull=False))
-        out.append((model._meta.verbose_name_plural, qs.count(), list(qs[:LIMIT])))
+    for model in (Device, VirtualMachine):
+        qs = without_key(visible(model.objects, user).filter(scope_filter(model)), model).order_by('name')
+        counts = dict(qs.order_by().values_list('ssh_reason').annotate(n=Count('pk')))
+        reasons = [(reason, label, color, counts[reason])
+                   for reason, (label, color) in WITHOUT_KEY_REASONS.items() if counts.get(reason)]
+        hosts = list(qs[:LIMIT])
+        for host in hosts:
+            host.ssh_reason_label, host.ssh_reason_color = WITHOUT_KEY_REASONS[host.ssh_reason]
+        out.append((model._meta.verbose_name_plural, sum(counts.values()), hosts, reasons))
     return out
 
 

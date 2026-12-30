@@ -603,6 +603,8 @@ class HostReportListView(generic.ObjectListView):
             title = reports.run_title(request.GET.get('run'), request.GET.get('category'))
         if request.GET.get('algorithm'):
             title += f': {request.GET["algorithm"]}'
+        if self.kind == 'without-key' and request.GET.get('reason') in reports.WITHOUT_KEY_REASONS:
+            title += f': {reports.WITHOUT_KEY_REASONS[request.GET["reason"]][0]}'
         return {'report_title': f'{self.model_label} {title}', 'can_fetch': actions.can_fetch(request.user),
                 'tabs': self.tabs(request, self.kind)}
 
@@ -612,7 +614,7 @@ class HostReportListView(generic.ObjectListView):
         Devices and VMs of the section with their counts, for the tabs; devices first unless there are
         only VMs (where the neutral "hosts" link goes). Filters are left out: they differ per model.
         """
-        params = {k: v for k, v in request.GET.items() if k in ('algorithm', 'run', 'category')}
+        params = {k: v for k, v in request.GET.items() if k in ('algorithm', 'run', 'category', 'reason')}
         tabs = []
         for name in ('devices', 'virtual-machines'):
             config = reports.host_list_config(name)

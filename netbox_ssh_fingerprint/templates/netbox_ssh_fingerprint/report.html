@@ -45,12 +45,21 @@
 
 {# Numbers #}
 <div class="row row-cards mb-3">
-  {% for label, count, hosts in without_key %}
+  {% for label, count, hosts, reasons in without_key %}
     <div class="col-sm-6 col-lg-2">
-      <a href="{% if forloop.first %}{{ dev_nokey }}{% else %}{{ vm_nokey }}{% endif %}" class="card card-sm card-link"><div class="card-body">
-        <div class="text-muted">{{ label|bettertitle }} {% trans "without key" %}</div>
-        <div class="h1 mb-0 {% if count %}text-orange{% endif %}">{{ count }}</div>
-      </div></a>
+      <div class="card card-sm"><div class="card-body">
+        <a href="{% if forloop.first %}{{ dev_nokey }}{% else %}{{ vm_nokey }}{% endif %}" class="text-reset text-decoration-none">
+          <div class="text-muted">{{ label|bettertitle }} {% trans "without approved key" %}</div>
+          <div class="h1 mb-0 {% if count %}text-orange{% endif %}">{{ count }}</div>
+        </a>
+        {% if reasons %}
+          <div class="small mt-1">
+            {% for reason, reason_label, color, n in reasons %}
+              <a href="{% if forloop.parentloop.first %}{{ dev_nokey }}{% else %}{{ vm_nokey }}{% endif %}?reason={{ reason }}" class="text-nowrap me-2" title="{{ reason_label }}"><span class="badge badge-dot bg-{{ color }} me-1"></span>{{ n }} {{ reason_label }}</a>
+            {% endfor %}
+          </div>
+        {% endif %}
+      </div></div>
     </div>
   {% endfor %}
   <div class="col-sm-6 col-lg-2">
@@ -200,18 +209,20 @@
     </div>
 
     <div class="card">
-      <h2 class="card-header">{% trans "Hosts without key" %}
+      <h2 class="card-header">{% trans "Hosts without approved key" %}
         <div class="card-actions">
-          {% for label, count, hosts in without_key %}
+          {% for label, count, hosts, reasons in without_key %}
             {% if count %}<a href="{% if forloop.first %}{{ dev_nokey }}{% else %}{{ vm_nokey }}{% endif %}" class="btn btn-ghost-primary btn-sm">{{ count }} {{ label }}</a>{% endif %}
           {% endfor %}
         </div>
       </h2>
-      <div class="card-body text-muted small pb-0">{% trans "Devices and VMs in scope with a primary IP but no active host key." %}</div>
+      <div class="card-body text-muted small pb-0">{% trans "Devices and VMs in scope with a primary IP but no active host key, and why: a key waits for approval, SSH did not answer, no scan yet, or the host answered without a key that could be accepted (only revoked keys)." %}</div>
       <table class="table table-hover">
-        {% for label, count, hosts in without_key %}
+        {% for label, count, hosts, reasons in without_key %}
           {% for host in hosts %}
-            <tr><td><a href="{{ host.get_absolute_url }}">{{ host }}</a></td><td class="text-muted small">{{ label }}</td></tr>
+            <tr><td><a href="{{ host.get_absolute_url }}">{{ host }}</a></td>
+              <td><span class="badge text-bg-{{ host.ssh_reason_color }}">{{ host.ssh_reason_label }}</span></td>
+              <td class="text-muted small">{{ label }}</td></tr>
           {% endfor %}
         {% endfor %}
       </table>

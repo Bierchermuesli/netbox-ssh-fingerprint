@@ -104,7 +104,7 @@ Attacks:
 
 - **Report**: charts of key types, best key exchange offered and SSH software; each legend entry links
   to the matching keys or hosts, with a switch between devices and VMs. Sections for hosts without
-  key, stale keys, mismatches, weak keys (DSA, RSA below 2048 bits), duplicates, post-quantum
+  approved key (split by why: waiting for approval, not reachable, not scanned yet), stale keys, mismatches, weak keys (DSA, RSA below 2048 bits), duplicates, post-quantum
   readiness, weak algorithms and unreachable hosts. Unreachable is split into hosts with recorded keys
   (SSH ran there: down, firewall, wrong IP) and hosts never reached (no SSH: exclude them from the
   scope). Each section links to the full list in the key list or the regular NetBox device and VM
@@ -324,7 +324,7 @@ Scrape one target per pod or one through the service; the numbers are the same, 
 | `netbox_ssh_host_keys_mismatched` | pending keys that differ from the active key |
 | `netbox_ssh_host_keys_stale`, `…_never_seen` | active keys not seen for `stale_days`, or never |
 | `netbox_ssh_duplicate_keys` | keys on several hosts not marked as shared |
-| `netbox_ssh_hosts_without_key{model}` | hosts with an address but no active key |
+| `netbox_ssh_hosts_without_key{model}` | hosts with an address but no active (approved) key |
 | `netbox_ssh_endpoints{reachable}` | scanned endpoints |
 | `netbox_ssh_endpoints_pq_ready`, `…_weak_algorithms` | reachable endpoints with PQ key exchange, with weak algorithms |
 | `netbox_ssh_endpoints_signature_invalid` | endpoints with an invalid host key signature at the last scan |
