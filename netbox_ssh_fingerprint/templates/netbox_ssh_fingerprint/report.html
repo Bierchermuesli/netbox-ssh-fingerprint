@@ -133,17 +133,16 @@
         {% if dup_count %}<div class="card-actions"><a href="{% url 'plugins:netbox_ssh_fingerprint:duplicates' %}" class="btn btn-ghost-primary btn-sm">{% trans "Show all" %}</a></div>{% endif %}
       </h2>
       <div class="card-body text-muted small pb-0">
-        {% trans "The same key on several hosts. Intended for HA pairs and VIPs (marked as shared), otherwise usually a cloned VM image whose host keys were never regenerated." %}
+        {% trans "The same key on several hosts, not marked as shared: usually a cloned VM image whose host keys were never regenerated. Keys shared on purpose (HA pairs, VIPs) are left out here." %}
       </div>
       <table class="table table-hover">
         {% for row in duplicates %}
           <tr>
             <td class="font-monospace small" style="word-break: break-all"><a href="{% url 'plugins:netbox_ssh_fingerprint:hostkey_list' %}?fingerprint_sha256={{ row.fingerprint_sha256|urlencode:'' }}">{{ row.key_type }}<br>{{ row.fingerprint_sha256 }}</a></td>
-            <td>{% for key in row.keys %}<a href="{{ key.get_absolute_url }}" class="text-nowrap">{{ key.host }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</td>
-            <td>{% if row.intended %}<span class="badge text-bg-gray">shared</span>{% else %}<span class="badge text-bg-orange">{% trans "unintended" %}</span>{% endif %}</td>
+            <td>{% for key in row.keys %}<a href="{{ key.get_absolute_url }}" class="d-block text-nowrap">{{ key.host }}</a>{% endfor %}</td>
           </tr>
         {% empty %}
-          <tr><td class="text-muted">{% trans "No duplicates" %}</td></tr>
+          <tr><td class="text-muted">{% trans "No open duplicates" %}</td></tr>
         {% endfor %}
       </table>
     </div>

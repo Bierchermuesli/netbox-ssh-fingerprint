@@ -254,10 +254,10 @@ def duplicate_groups(user, open_only=False, limit=None):
 
 def duplicates(user):
     """
-    Count of unintended duplicate groups, and the largest groups for the report card.
+    Count of unintended duplicate groups, and the largest of them for the report card.
     """
     count = _duplicate_group_qs(_duplicate_keys(user)).filter(unshared__gt=0).count()
-    return count, duplicate_groups(user, limit=LIMIT)
+    return count, duplicate_groups(user, open_only=True, limit=LIMIT)
 
 
 def _host_counts(user, kind, algorithm=None):
