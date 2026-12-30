@@ -17,7 +17,7 @@
 {% for group in groups %}
   <div class="card">
     <div class="card-header d-flex flex-wrap align-items-center gap-2">
-      <span class="font-monospace small" style="word-break: break-all">{{ group.key_type }} {{ group.fingerprint_sha256 }}</span>
+      <a href="{% url 'plugins:netbox_ssh_fingerprint:hostkey_list' %}?fingerprint_sha256={{ group.fingerprint_sha256|urlencode:'' }}" class="font-monospace small" style="word-break: break-all" title="{% trans 'These keys in the host key list' %}">{{ group.key_type }} {{ group.fingerprint_sha256 }}</a>
       <span class="badge text-bg-blue">{% blocktrans count n=group.hosts %}{{ n }} host{% plural %}{{ n }} hosts{% endblocktrans %}</span>
       {% if group.intended %}<span class="badge text-bg-gray">shared</span>{% else %}<span class="badge text-bg-orange">{% trans "unintended" %}</span>{% endif %}
       <div class="ms-auto btn-list">
@@ -42,15 +42,14 @@
       </div>
     </div>
     <table class="table table-hover mb-0">
-      <thead><tr><th>{% trans "Host" %}</th><th>{% trans "Endpoint" %}</th><th>{% trans "Status" %}</th><th>{% trans "Shared" %}</th><th>{% trans "Last seen" %}</th><th></th></tr></thead>
+      <thead><tr><th>{% trans "Host" %}</th><th>{% trans "Endpoint" %}</th><th>{% trans "Status" %}</th><th>{% trans "Shared" %}</th><th>{% trans "Last seen" %}</th></tr></thead>
       {% for key in group.keys %}
         <tr>
           <td><a href="{{ key.host.get_absolute_url }}">{{ key.host }}</a></td>
           <td>{% include 'netbox_ssh_fingerprint/inc/endpoint_badge.html' with endpoint=key.endpoint all=True %}</td>
-          <td>{% include 'netbox_ssh_fingerprint/inc/key_status.html' %}</td>
+          <td>{% include 'netbox_ssh_fingerprint/inc/key_status.html' with link=True %}</td>
           <td>{% checkmark key.shared %}</td>
           <td>{{ key.last_seen|isodatetime|placeholder }}</td>
-          <td class="text-end"><a href="{{ key.get_absolute_url }}" class="small">{% trans "key" %}</a></td>
         </tr>
       {% endfor %}
     </table>
